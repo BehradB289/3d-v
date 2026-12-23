@@ -119,8 +119,8 @@ export const MUSEUM_DATA: MuseumData = {
         'اکوسیستم و طبیعت',
         'زیست‌فناوری نوین',
       ],
-      vrmFile: 'models/medical-bio.vrm',
-      presenterName: 'دکتر سارا شیرازی',
+      vrmFile: 'models/ai.vrm',
+      presenterName: 'دکتر جوانه',
     },
     {
       id: 'room-2',
@@ -142,8 +142,8 @@ export const MUSEUM_DATA: MuseumData = {
         'دستیارهای هوشمند',
         'پردازش زبان طبیعی',
       ],
-      vrmFile: 'models/ai.vrm',
-      presenterName: 'آوا هوشمند',
+      vrmFile: 'models/art-design.vrm',
+      presenterName: 'هوشنگ ابری',
     },
     {
       id: 'room-3',
@@ -165,8 +165,8 @@ export const MUSEUM_DATA: MuseumData = {
         'بازی‌سازی و گرافیک',
         'امنیت و رمزنگاری',
       ],
-      vrmFile: 'models/coding.vrm',
-      presenterName: 'آرش الگوریتم',
+      vrmFile: 'models/medical-bio.vrm',
+      presenterName: 'پیشی‌کد',
     },
     {
       id: 'room-4',
@@ -189,7 +189,7 @@ export const MUSEUM_DATA: MuseumData = {
         'انرژی‌های نو',
       ],
       vrmFile: 'models/engineering.vrm',
-      presenterName: 'مهندس رادین سازه',
+      presenterName: 'اوستا پیچ‌مهره',
     },
     {
       id: 'room-5',
@@ -211,8 +211,8 @@ export const MUSEUM_DATA: MuseumData = {
         'پژوهش و آزمایشگاه',
         'ریاضیات کاربردی',
       ],
-      vrmFile: 'models/research.vrm',
-      presenterName: 'پروفسور مهرنوش کیهان',
+      vrmFile: 'models/coding.vrm',
+      presenterName: 'پروفسور پشمک',
     },
     {
       id: 'room-6',
@@ -234,8 +234,8 @@ export const MUSEUM_DATA: MuseumData = {
         'حجم و صنایع‌دستی',
         'عکاسی و هنر دیجیتال',
       ],
-      vrmFile: 'models/art-design.vrm',
-      presenterName: 'نگار هنرپژوه',
+      vrmFile: 'models/research.vrm',
+      presenterName: 'اژدرخان',
     },
   ],
 };

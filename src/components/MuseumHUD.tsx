@@ -11,21 +11,21 @@ import {
   Footprints,
   Gauge,
   MessageCircle,
-  Plus,
+  Sparkles,
 } from 'lucide-react';
 import { MUSEUM_DATA } from '../museum/constants';
-import { toPersianDigits } from '../museum/iranAtmosphere';
 import { MoveDirection, MuseumHudState, ViewMode } from '../museum/MuseumEngine';
+import { MobileJoystick } from './MobileJoystick';
 
 interface MuseumHUDProps {
   state: MuseumHudState;
   onTeleport: (locId: string) => void;
   onToggleMode: (nextMode: ViewMode) => void;
   onTogglePerformance: () => void;
-  onExtendWing: () => void;
   onBenchAction: () => void;
   onInteractAction: () => void;
   onTouchMove: (dir: MoveDirection, active: boolean) => void;
+  onJoystickMove: (x: number, y: number) => void;
 }
 
 const TELEPORT_ITEMS = [
@@ -44,10 +44,10 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
   onTeleport,
   onToggleMode,
   onTogglePerformance,
-  onExtendWing,
   onBenchAction,
   onInteractAction,
   onTouchMove,
+  onJoystickMove,
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
 
@@ -77,7 +77,7 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
             نمایشگاه سه‌بعدی مجتمع علوم پزشکی شیراز
           </h1>
           <p className={`text-xs sm:text-sm ${state.error ? 'text-rose-300' : 'text-stone-400'}`}>
-            {state.error || 'در حال آماده‌سازی فضای پاییزی، باران نرم، ۶ مجری هوشمند و تالارها...'}
+            {state.error || 'در حال آماده‌سازی فضای پاییزی، باران نرم، ۶ مجری هوشمند و ۵۰ غرفه پروژه...'}
           </p>
         </div>
       )}
@@ -109,23 +109,8 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
           </div>
         </div>
 
-        {/* Functional Actions (Extend Active Wing + Performance Mode + Walk/Overview Mode) */}
+        {/* Functional Actions (Performance Mode + Walk/Overview Mode) */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-          {state.activeWingId && (
-            <button
-              type="button"
-              onClick={onExtendWing}
-              className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-400/40 bg-amber-700 px-3.5 py-2 text-xs font-bold text-amber-50 shadow-md transition-colors hover:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-              title="افزودن یک بخش جدید به انتهای این تالار (بی‌نهایت)"
-            >
-              <Plus className="h-4 w-4 shrink-0" />
-              <span>
-                امتداد تالار (بخش {toPersianDigits(state.activeWingSegments)} -{' '}
-                {toPersianDigits(state.activeWingLengthMeters)} متر)
-              </span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={onTogglePerformance}
@@ -183,17 +168,36 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
         </div>
       )}
 
-      {/* Interactive Action Prompts (Nearby Presenter / Booth + Bench Sit/Stand) */}
+      {/* Interactive Action Prompts (Nearby Project Desk / Presenter / Booth + Bench Sit/Stand) */}
       {(state.nearbyInteraction || state.benchActionLabel) && (
-        <div className="pointer-events-auto fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2">
+        <div className="pointer-events-auto fixed bottom-36 left-1/2 z-30 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 md:bottom-24">
           {state.nearbyInteraction && (
             <button
               type="button"
               onClick={onInteractAction}
               data-testid="interaction-prompt-btn"
-              className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-emerald-400/45 bg-emerald-700 px-4 py-2.5 text-xs font-bold text-emerald-50 shadow-xl transition-colors hover:bg-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 sm:text-sm"
+              className="flex max-w-full cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold text-white shadow-xl transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:px-4 sm:text-sm"
+              style={
+                state.nearbyInteraction.type === 'project' && state.nearbyInteraction.accentHex
+                  ? {
+                      borderColor: `${state.nearbyInteraction.accentHex}99`,
+                      backgroundColor: '#111827',
+                      boxShadow: `0 12px 32px rgba(0,0,0,0.6), 0 0 18px ${state.nearbyInteraction.accentHex}40`,
+                    }
+                  : {
+                      borderColor: 'rgba(52, 211, 153, 0.45)',
+                      backgroundColor: '#047857',
+                    }
+              }
             >
-              <MessageCircle className="h-4 w-4 shrink-0" />
+              {state.nearbyInteraction.type === 'project' ? (
+                <Sparkles
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: state.nearbyInteraction.accentHex || '#38bdf8' }}
+                />
+              ) : (
+                <MessageCircle className="h-4 w-4 shrink-0" />
+              )}
               <span>{state.nearbyInteraction.label}</span>
             </button>
           )}
@@ -210,11 +214,18 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
         </div>
       )}
 
-      {/* Touch / On-Screen Movement D-Pad (Visible in Walk Mode when dock is open) */}
+      {/* Mobile 360-Degree Virtual Analog Joystick (Mobile Only, Walk Mode) */}
+      {state.mode === 'walk' && (
+        <div className="pointer-events-none fixed bottom-6 left-5 z-20 md:hidden">
+          <MobileJoystick onMove={onJoystickMove} />
+        </div>
+      )}
+
+      {/* Desktop On-Screen Movement D-Pad (Hidden on Mobile where Analog Joystick is used) */}
       {state.mode === 'walk' && !dockCollapsed && (
         <div
           aria-label="کنترل‌های حرکت"
-          className="fixed bottom-24 right-3 z-20 flex flex-col items-center gap-1.5 sm:right-4"
+          className="fixed bottom-24 right-4 z-20 hidden flex-col items-center gap-1.5 md:flex"
         >
           <button
             type="button"
@@ -273,8 +284,11 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
         </div>
       )}
 
-      {/* Bottom Collapsible Navigation Dock */}
-      <footer className="pointer-events-none fixed inset-x-3 bottom-3 z-20 flex flex-col items-center gap-1.5">
+      {/* Bottom Collapsible Navigation Dock (Desktop & Tablet Only — Hidden on Mobile Phones) */}
+      <footer
+        data-testid="desktop-teleport-dock"
+        className="pointer-events-none fixed inset-x-3 bottom-3 z-20 hidden flex-col items-center gap-1.5 md:flex"
+      >
         <button
           type="button"
           onClick={() => setDockCollapsed((v) => !v)}
@@ -308,7 +322,7 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
                   <span aria-hidden="true" className="text-stone-500">
                     ·
                   </span>
-                  <span>کلیک یا F: گفتگو با مجری / غرفه</span>
+                  <span>کلیک یا E / F: مشاهده غرفه / گفتگو با مجری</span>
                   <span aria-hidden="true" className="text-stone-500">
                     ·
                   </span>

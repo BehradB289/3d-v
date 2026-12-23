@@ -15,7 +15,6 @@ import {
   APOTHEM,
   ARCH_H,
   ARCH_W,
-  BAY_LEN,
   BOOTH_POSITIONS,
   EYE_HEIGHT,
   GalleryRoomConfig,
@@ -26,6 +25,7 @@ import {
   ROTUNDA_H,
   WALL_T,
 } from './constants';
+import { PROJECTS } from '../data/projects';
 import {
   AnimatedItem,
   BenchRecord,
@@ -39,11 +39,21 @@ import {
   LanternHandle,
 } from './geometryBuilders';
 import {
+  computeHallLayout,
+  getProjectsForRoom,
+  HALL_LAYOUT_CONSTANTS,
+} from './hallLayout';
+import {
   getAtmosphereForIranHour,
   getIranTimeParts,
   toPersianDigits,
 } from './iranAtmosphere';
 import { WingGeometryInfo } from './navigation';
+import {
+  BoothAssetPool,
+  buildProjectBooth,
+  ProjectBoothHandle,
+} from './projectBooths';
 import { ProceduralTextureBank } from './textures';
 import { PRESENTER_PODIUM_LOCAL, PresenterUnit } from './vrmPresenter';
 import { AutumnWeatherSystem } from './weather';
@@ -52,9 +62,10 @@ export type ViewMode = 'walk' | 'orbit';
 export type MoveDirection = 'forward' | 'backward' | 'left' | 'right';
 
 export interface InteractionTarget {
-  type: 'presenter' | 'photo-booth' | 'quiz-booth';
+  type: 'presenter' | 'photo-booth' | 'quiz-booth' | 'project';
   id: string;
   label: string;
+  accentHex?: string;
 }
 
 export interface MuseumHudState {
@@ -67,7 +78,7 @@ export interface MuseumHudState {
   activeSubtitle: string;
   activeAccentHex: string;
   activeWingId: string | null;
-  activeWingSegments: number;
+  activeWingProjectCount: number;
   activeWingLengthMeters: number;
   benchActionLabel: string | null;
   nearbyInteraction: InteractionTarget | null;
@@ -80,18 +91,10 @@ export interface MuseumHudState {
 interface WingState extends WingGeometryInfo {
   room: GalleryRoomConfig;
   wing: THREE.Group;
-  endCapGroup: THREE.Group;
   corridorLight: THREE.PointLight;
+  projectCount: number;
   angle: number;
   isDarkRoom: boolean;
-  materials: {
-    wallMat: THREE.MeshStandardMaterial;
-    featureMat: THREE.MeshStandardMaterial;
-    accentMat: THREE.MeshStandardMaterial;
-    darkFrameMat: THREE.MeshStandardMaterial;
-    glassMat: THREE.MeshStandardMaterial;
-    brassMat: THREE.MeshStandardMaterial;
-  };
 }
 
 function detectSoftwareGl(): boolean {
@@ -156,6 +159,8 @@ export class MuseumEngine {
   private presenters = new Map<string, PresenterUnit>();
   private booths: EntertainmentBoothHandle[] = [];
   private quizBoothHandle: EntertainmentBoothHandle | null = null;
+  private boothAssetPool = new BoothAssetPool();
+  private projectBooths: ProjectBoothHandle[] = [];
   private wingStates = new Map<string, WingState>();
   private wingGeomList: WingGeometryInfo[] = [];
   private collisionWorld: CollisionWorld = {
@@ -179,6 +184,7 @@ export class MuseumEngine {
     left: false,
     right: false,
   };
+  private joystickInput = { x: 0, y: 0 };
 
   private seatedBench: BenchRecord | null = null;
   private nearbyBench: BenchRecord | null = null;
@@ -264,6 +270,7 @@ export class MuseumEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
+      alpha: true,
       logarithmicDepthBuffer: true,
       powerPreference: 'high-performance',
     });
@@ -947,9 +954,18 @@ export class MuseumEngine {
   }
 
   private initCategoryGalleryWing(room: GalleryRoomConfig): void {
+    const hallProjects = getProjectsForRoom(room.id, PROJECTS);
+    const layout = computeHallLayout(room.id, room.shortName, hallProjects);
+    const totalWingLen = layout.totalLength;
+
     const wing = new THREE.Group();
     const angle = room.sector * (Math.PI / 4);
     wing.rotation.y = angle;
+
+    const dirX = Math.sin(angle);
+    const dirZ = Math.cos(angle);
+    const tanX = Math.cos(angle);
+    const tanZ = -Math.sin(angle);
 
     const isDarkRoom = ['slate', 'graphite', 'industrial'].includes(room.floorType);
     const wallMat = new THREE.MeshStandardMaterial({ color: room.wallColor, roughness: 0.68 });
@@ -983,7 +999,10 @@ export class MuseumEngine {
     });
 
     const zStart = APOTHEM;
+    const zEnd = APOTHEM + totalWingLen;
+    const halfW = ROOM_W / 2;
 
+    // 1. Entrance Archway Portal
     const pierW = (ROOM_W + 0.4 - ARCH_W) / 2;
     const pierL = new THREE.Mesh(new THREE.BoxGeometry(pierW, ARCH_H, WALL_T), wallMat);
     pierL.position.set(-(ARCH_W / 2 + pierW / 2), ARCH_H / 2, zStart);
@@ -1006,7 +1025,12 @@ export class MuseumEngine {
     const portalSign = new THREE.Mesh(
       new THREE.PlaneGeometry(5.6, 1.42),
       new THREE.MeshBasicMaterial({
-        map: this.textureBank.createSignTexture(room.title, room.school, room.accentHex, true),
+        map: this.textureBank.createSignTexture(
+          room.title,
+          `${room.school} • ${toPersianDigits(layout.projectCount)} پروژه`,
+          room.accentHex,
+          true
+        ),
       })
     );
     portalSign.position.set(0, 6.55, zStart - WALL_T / 2 - 0.03);
@@ -1014,44 +1038,208 @@ export class MuseumEngine {
 
     wing.add(pierL, pierR, archHeader, threshold, trimBar, portalSign);
 
-    const endCapGroup = new THREE.Group();
+    // 2. Exact Data-Driven Architectural Shell (Floors, Modular Window Bays, Structural Ribs, Skylights)
+    const numVisualBays = Math.max(1, Math.round(totalWingLen / 16.5));
+    const baySpan = totalWingLen / numVisualBays;
+
+    for (let k = 0; k < numVisualBays; k++) {
+      const bayZStart = zStart + k * baySpan;
+      const bayZEnd = k === numVisualBays - 1 ? zEnd : zStart + (k + 1) * baySpan;
+      const floorStart = k === 0 ? bayZStart + 0.02 : bayZStart;
+      const floorLen = bayZEnd - floorStart;
+      const floorMidZ = floorStart + floorLen / 2;
+
+      const wallStart = k === 0 ? bayZStart + WALL_T / 2 : bayZStart;
+      const wallLen = bayZEnd - wallStart;
+      const wallMidZ = wallStart + wallLen / 2;
+
+      const floor = new THREE.Mesh(
+        new THREE.BoxGeometry(ROOM_W + 0.4, 0.24, floorLen),
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: this.textureBank.getFloorTexture(room.floorType),
+          roughness: isDarkRoom ? 0.34 : 0.28,
+          metalness: isDarkRoom ? 0.14 : 0.06,
+        })
+      );
+      floor.position.set(0, -0.12, floorMidZ);
+      floor.receiveShadow = true;
+      wing.add(floor);
+
+      if (k > 0) {
+        const seamStrip = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.018, 0.14), brassMat);
+        seamStrip.position.set(0, 0.009, bayZStart);
+        const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.42, ROOM_H, 0.46), wallMat);
+        ribL.position.set(-halfW + 0.21, ROOM_H / 2, bayZStart);
+        const ribR = new THREE.Mesh(new THREE.BoxGeometry(0.42, ROOM_H, 0.46), wallMat);
+        ribR.position.set(halfW - 0.21, ROOM_H / 2, bayZStart);
+        const ribTop = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 0.84, 0.55, 0.46), wallMat);
+        ribTop.position.set(0, ROOM_H - 0.275, bayZStart);
+        const ribGlow = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 0.9, 0.08, 0.14), accentMat);
+        ribGlow.position.set(0, ROOM_H - 0.58, bayZStart);
+        wing.add(seamStrip, ribL, ribR, ribTop, ribGlow);
+      }
+
+      const winLen = Math.min(4.8, Math.max(2.6, wallLen * 0.3));
+      const segLen = Math.max(0.5, (wallLen - winLen) / 2);
+
+      [-1, 1].forEach((side) => {
+        const wallX = side * (halfW + 0.225);
+
+        const frontSeg = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, segLen), wallMat);
+        frontSeg.position.set(wallX, ROOM_H / 2, wallStart + segLen / 2);
+
+        const backSeg = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, segLen), wallMat);
+        backSeg.position.set(wallX, ROOM_H / 2, bayZEnd - segLen / 2);
+
+        const winTop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, winLen), wallMat);
+        winTop.position.set(wallX, ROOM_H - 0.7, wallMidZ);
+
+        const winBot = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, winLen), wallMat);
+        winBot.position.set(wallX, 0.425, wallMidZ);
+
+        const winGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, ROOM_H - 2.25, winLen), glassMat);
+        winGlass.position.set(wallX, 0.85 + (ROOM_H - 2.25) / 2, wallMidZ);
+
+        const coveStrip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.06, 0.1, wallLen - 0.16),
+          accentMat
+        );
+        coveStrip.position.set(side * (halfW - 0.04), ROOM_H - 0.12, wallMidZ);
+
+        wing.add(frontSeg, backSeg, winTop, winBot, winGlass, coveStrip);
+
+        // High gallery theme posters mounted cleanly above project booth sightline (Y = 4.25)
+        if (segLen >= 2.2) {
+          [0, 1].forEach((idx) => {
+            const pIdx = (side === -1 ? 0 : 2) + idx;
+            const tagTitle = room.wallTags[(pIdx + k) % room.wallTags.length];
+            const pz = idx === 0 ? wallStart + segLen / 2 : bayZEnd - segLen / 2;
+
+            const posterTex = this.textureBank.createGalleryPosterTexture(
+              tagTitle,
+              room.title,
+              room.accentHex,
+              room.sector + pIdx + k * 3,
+              isDarkRoom
+            );
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.05, 1.65), darkFrameMat);
+            frame.position.set(side * (halfW - 0.06), 4.3, pz);
+
+            const art = new THREE.Mesh(
+              new THREE.PlaneGeometry(1.48, 1.84),
+              new THREE.MeshBasicMaterial({ map: posterTex })
+            );
+            art.position.set(side * (halfW - 0.12), 4.3, pz);
+            art.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+            wing.add(frame, art);
+          });
+        }
+      });
+
+      const roofSlabL = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.34, wallLen), wallMat);
+      roofSlabL.position.set(-(halfW - 1.45), ROOM_H + 0.17, wallMidZ);
+      const roofSlabR = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.34, wallLen), wallMat);
+      roofSlabR.position.set(halfW - 1.45, ROOM_H + 0.17, wallMidZ);
+      const skylight = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 6.0, 0.1, wallLen - 0.4), glassMat);
+      skylight.position.set(0, ROOM_H + 0.24, wallMidZ);
+      wing.add(roofSlabL, roofSlabR, skylight);
+    }
+
+    // 3. Closed Back Feature Wall positioned exactly at the end of the project rows
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W + 0.9, ROOM_H, 0.52), featureMat);
-    backWall.position.set(0, ROOM_H / 2, APOTHEM + BAY_LEN + 0.26);
+    backWall.position.set(0, ROOM_H / 2, zEnd + 0.26);
     backWall.receiveShadow = true;
+
+    const backTrim = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 0.4, 0.09, 0.08), accentMat);
+    backTrim.position.set(0, ROOM_H - 0.15, zEnd - 0.04);
 
     const backSign = new THREE.Mesh(
       new THREE.PlaneGeometry(5.8, 1.45),
       new THREE.MeshBasicMaterial({
         map: this.textureBank.createSignTexture(
           room.title,
-          'فضای باز با قابلیت امتداد بی‌نهایت',
+          `${toPersianDigits(layout.projectCount)} پروژه برگزیده نمایشگاهی • ${room.themeName}`,
           room.accentHex,
           true
         ),
       })
     );
-    backSign.position.set(0, 5.1, APOTHEM + BAY_LEN - 0.03);
+    backSign.position.set(0, 4.9, zEnd - 0.03);
     backSign.rotation.y = Math.PI;
+    wing.add(backWall, backTrim, backSign);
 
-    endCapGroup.add(backWall, backSign);
-    wing.add(endCapGroup);
-
+    // 4. Single Lightweight Moving Corridor Fill Light (Zero per-desk PointLights)
     const corridorLight = new THREE.PointLight(
       room.lightColor,
-      isDarkRoom ? 0.95 : 0.65,
-      28,
-      1.5
+      isDarkRoom ? 1.05 : 0.72,
+      30,
+      1.4
     );
-    corridorLight.position.set(0, ROOM_H - 1.1, APOTHEM + BAY_LEN / 2);
+    corridorLight.position.set(0, ROOM_H - 1.1, APOTHEM + Math.min(12, totalWingLen / 2));
     wing.add(corridorLight);
 
-    // Dedicated 3D VRM AI Presenter on luminous podium at the right side of hall entrance
+    // 5. Entrance Hero Sculpture Plinth (non-overlapping with VRM presenter podium & first booth row)
+    const heroZ = layout.heroLocalZ;
+    const heroPlinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(
+        HALL_LAYOUT_CONSTANTS.heroPlinthRadius * 0.92,
+        HALL_LAYOUT_CONSTANTS.heroPlinthRadius,
+        0.96,
+        28
+      ),
+      new THREE.MeshStandardMaterial({
+        color: isDarkRoom ? 0x1e2736 : 0xf4f0e8,
+        roughness: 0.3,
+      })
+    );
+    heroPlinth.position.set(0, 0.48, heroZ);
+    heroPlinth.castShadow = true;
+    heroPlinth.receiveShadow = true;
+
+    const heroRing = new THREE.Mesh(
+      new THREE.TorusGeometry(HALL_LAYOUT_CONSTANTS.heroPlinthRadius * 0.96, 0.042, 12, 36),
+      accentMat
+    );
+    heroRing.rotation.x = Math.PI / 2;
+    heroRing.position.set(0, 0.96, heroZ);
+
+    const heroSculpture = buildHeroSculpture(room.heroType, room.accentNum, this.animatedObjects);
+    heroSculpture.position.set(0, 1.02, heroZ);
+    heroSculpture.scale.setScalar(0.88);
+    wing.add(heroPlinth, heroRing, heroSculpture);
+
+    this.collisionWorld.circles.push({
+      id: `hero-plinth-${room.id}`,
+      x: dirX * heroZ,
+      z: dirZ * heroZ,
+      radius: layout.heroColliderRadius,
+    });
+
+    // 6. Dedicated 3D VRM AI Presenter on luminous podium at the right side of hall entrance
     const presenter = new PresenterUnit(room, this.textureBank);
     wing.add(presenter.group);
     this.presenters.set(room.id, presenter);
     this.interactionHitboxes.push(presenter.hitbox);
 
+    // 7. Data-Driven 3D Project Desks & Booths (Hall Architecture + Personal Project Theme)
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const createdBooths: Array<{ handle: ProjectBoothHandle; localRotY: number; halfW: number; halfD: number }> = [];
+    for (const slot of layout.boothSlots) {
+      const boothHandle = buildProjectBooth(slot, this.boothAssetPool, maxAniso);
+      wing.add(boothHandle.group);
+      this.projectBooths.push(boothHandle);
+      this.interactionHitboxes.push(boothHandle.hitbox);
+      createdBooths.push({
+        handle: boothHandle,
+        localRotY: slot.localRotY,
+        halfW: slot.halfW,
+        halfD: slot.halfD,
+      });
+    }
+
     this.scene.add(wing);
+    wing.updateMatrixWorld(true);
 
     // Register exact world-space circle collider for the presenter podium
     const podiumWorld = presenter.getWorldPosition(new THREE.Vector3());
@@ -1062,197 +1250,46 @@ export class MuseumEngine {
       radius: PRESENTER_PODIUM_LOCAL.radius + 0.1,
     });
 
+    // Register exact world-space OBB colliders & world positions for every project desk
+    for (const entry of createdBooths) {
+      entry.handle.group.getWorldPosition(entry.handle.worldPos);
+      this.collisionWorld.obbs.push({
+        id: `project-booth-${entry.handle.project.id}`,
+        cx: entry.handle.worldPos.x,
+        cz: entry.handle.worldPos.z,
+        halfW: entry.halfW,
+        halfD: entry.halfD,
+        rotY: angle + entry.localRotY,
+      });
+    }
+
+    // 8. Non-overlapping Rest Benches (Foyer + Center-Aisle Islands for longer halls)
+    for (const bench of layout.benchSlots) {
+      this.addBenchWithCollider(
+        wing,
+        new THREE.Vector3(bench.localX, 0, bench.localZ),
+        bench.localRotY,
+        bench.label,
+        `wing-${room.id}-${bench.idSuffix}`
+      );
+    }
+
     const ws: WingState = {
       id: room.id,
       room,
       wing,
-      endCapGroup,
       corridorLight,
-      segments: 0,
+      length: totalWingLen,
+      projectCount: layout.projectCount,
       angle,
-      dirX: Math.sin(angle),
-      dirZ: Math.cos(angle),
-      tanX: Math.cos(angle),
-      tanZ: -Math.sin(angle),
+      dirX,
+      dirZ,
+      tanX,
+      tanZ,
       isDarkRoom,
-      materials: { wallMat, featureMat, accentMat, darkFrameMat, glassMat, brassMat },
     };
     this.wingStates.set(room.id, ws);
     this.wingGeomList.push(ws);
-
-    this.appendWingBay(room.id, true);
-  }
-
-  public appendWingBay(roomId: string, isInitial = false): void {
-    const ws = this.wingStates.get(roomId);
-    if (!ws) return;
-
-    const k = ws.segments;
-    const room = ws.room;
-    const { wallMat, accentMat, darkFrameMat, glassMat, brassMat } = ws.materials;
-    const halfW = ROOM_W / 2;
-
-    const bayZStart = APOTHEM + k * BAY_LEN;
-    const bayZEnd = APOTHEM + (k + 1) * BAY_LEN;
-    const floorStart = k === 0 ? bayZStart + 0.02 : bayZStart + 0.01;
-    const floorLen = bayZEnd - floorStart;
-    const floorMidZ = floorStart + floorLen / 2;
-
-    const wallStart = k === 0 ? bayZStart + WALL_T / 2 : bayZStart;
-    const wallLen = bayZEnd - wallStart;
-    const wallMidZ = wallStart + wallLen / 2;
-
-    const bayGroup = new THREE.Group();
-
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(ROOM_W + 0.4, 0.24, floorLen),
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: this.textureBank.getFloorTexture(room.floorType),
-        roughness: ws.isDarkRoom ? 0.34 : 0.28,
-        metalness: ws.isDarkRoom ? 0.14 : 0.06,
-      })
-    );
-    floor.position.set(0, -0.12, floorMidZ);
-    floor.receiveShadow = true;
-    bayGroup.add(floor);
-
-    if (k > 0) {
-      const seamStrip = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.018, 0.14), brassMat);
-      seamStrip.position.set(0, 0.009, bayZStart);
-      bayGroup.add(seamStrip);
-
-      const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.42, ROOM_H, 0.48), wallMat);
-      ribL.position.set(-halfW + 0.21, ROOM_H / 2, bayZStart);
-      const ribR = new THREE.Mesh(new THREE.BoxGeometry(0.42, ROOM_H, 0.48), wallMat);
-      ribR.position.set(halfW - 0.21, ROOM_H / 2, bayZStart);
-      const ribTop = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 0.84, 0.55, 0.48), wallMat);
-      ribTop.position.set(0, ROOM_H - 0.275, bayZStart);
-      const ribGlow = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 0.9, 0.08, 0.14), accentMat);
-      ribGlow.position.set(0, ROOM_H - 0.58, bayZStart);
-      bayGroup.add(ribL, ribR, ribTop, ribGlow);
-    }
-
-    const winLen = 5.2;
-    const segLen = (wallLen - winLen) / 2;
-
-    [-1, 1].forEach((side) => {
-      const wallX = side * (halfW + 0.225);
-
-      const frontSeg = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, segLen), wallMat);
-      frontSeg.position.set(wallX, ROOM_H / 2, wallStart + segLen / 2);
-
-      const backSeg = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, segLen), wallMat);
-      backSeg.position.set(wallX, ROOM_H / 2, bayZEnd - segLen / 2);
-
-      const winTop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, winLen), wallMat);
-      winTop.position.set(wallX, ROOM_H - 0.7, wallMidZ);
-
-      const winBot = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, winLen), wallMat);
-      winBot.position.set(wallX, 0.425, wallMidZ);
-
-      const winGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, ROOM_H - 2.25, winLen), glassMat);
-      winGlass.position.set(wallX, 0.85 + (ROOM_H - 2.25) / 2, wallMidZ);
-
-      bayGroup.add(frontSeg, backSeg, winTop, winBot, winGlass);
-
-      const coveStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.06, 0.1, wallLen - 0.2),
-        accentMat
-      );
-      coveStrip.position.set(side * (halfW - 0.04), ROOM_H - 0.12, wallMidZ);
-      bayGroup.add(coveStrip);
-
-      [0, 1].forEach((idx) => {
-        const pIdx = (side === -1 ? 0 : 2) + idx;
-        const tagTitle = room.wallTags[(pIdx + k) % room.wallTags.length];
-        const pz = idx === 0 ? wallStart + segLen / 2 : bayZEnd - segLen / 2;
-
-        const posterTex = this.textureBank.createGalleryPosterTexture(
-          tagTitle,
-          `${room.title} • بخش ${toPersianDigits(k + 1)}`,
-          room.accentHex,
-          room.sector + pIdx + k * 3,
-          ws.isDarkRoom
-        );
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.35, 1.85), darkFrameMat);
-        frame.position.set(side * (halfW - 0.06), 3.35, pz);
-
-        const art = new THREE.Mesh(
-          new THREE.PlaneGeometry(1.65, 2.1),
-          new THREE.MeshBasicMaterial({ map: posterTex })
-        );
-        art.position.set(side * (halfW - 0.12), 3.35, pz);
-        art.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
-        bayGroup.add(frame, art);
-      });
-    });
-
-    const roofSlabL = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.34, wallLen), wallMat);
-    roofSlabL.position.set(-(halfW - 1.45), ROOM_H + 0.17, wallMidZ);
-    const roofSlabR = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.34, wallLen), wallMat);
-    roofSlabR.position.set(halfW - 1.45, ROOM_H + 0.17, wallMidZ);
-    const skylight = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 6.0, 0.1, wallLen - 0.4), glassMat);
-    skylight.position.set(0, ROOM_H + 0.24, wallMidZ);
-    bayGroup.add(roofSlabL, roofSlabR, skylight);
-
-    if (k === 0) {
-      const heroZ = bayZStart + BAY_LEN / 2;
-      const heroPlinth = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.45, 1.65, 1.0, 28),
-        new THREE.MeshStandardMaterial({
-          color: ws.isDarkRoom ? 0x1e2736 : 0xf4f0e8,
-          roughness: 0.3,
-        })
-      );
-      heroPlinth.position.set(0, 0.5, heroZ);
-      heroPlinth.castShadow = true;
-      heroPlinth.receiveShadow = true;
-
-      const heroRing = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.045, 12, 40), accentMat);
-      heroRing.rotation.x = Math.PI / 2;
-      heroRing.position.set(0, 1.0, heroZ);
-
-      const heroSculpture = buildHeroSculpture(room.heroType, room.accentNum, this.animatedObjects);
-      heroSculpture.position.set(0, 1.05, heroZ);
-      bayGroup.add(heroPlinth, heroRing, heroSculpture);
-
-      // Register world-space circle collider for the central hero sculpture pedestal
-      this.collisionWorld.circles.push({
-        id: `hero-plinth-${room.id}`,
-        x: ws.dirX * heroZ,
-        z: ws.dirZ * heroZ,
-        radius: 1.72,
-      });
-    }
-
-    ws.wing.add(bayGroup);
-
-    // Add interactive benches for this bay (including all dynamically extended infinite bays) with OBB colliders
-    this.addBenchWithCollider(
-      bayGroup,
-      new THREE.Vector3(-(halfW - 0.85), 0, wallMidZ),
-      Math.PI / 2,
-      `نیمکت ${room.shortName} (بخش ${toPersianDigits(k + 1)})`,
-      `wing-${room.id}-bay-${k}-bench-L`
-    );
-    this.addBenchWithCollider(
-      bayGroup,
-      new THREE.Vector3(halfW - 0.85, 0, wallMidZ),
-      -Math.PI / 2,
-      `نیمکت ${room.shortName} (بخش ${toPersianDigits(k + 1)})`,
-      `wing-${room.id}-bay-${k}-bench-R`
-    );
-
-    ws.segments = k + 1;
-    ws.endCapGroup.position.z = (ws.segments - 1) * BAY_LEN;
-
-    if (!isInitial) {
-      this.showToast(
-        `${room.title} به بخش ${toPersianDigits(ws.segments)} (${toPersianDigits(ws.segments * BAY_LEN)} متر) امتداد یافت`
-      );
-      this.emitState(true, null);
-    }
   }
 
   private buildExteriorAutumnEnvironment(): void {
@@ -1435,10 +1472,10 @@ export class MuseumEngine {
       this.walkPitch = -0.02;
       this.camera.position.copy(this.walkPos);
     } else {
-      const midDist = APOTHEM + (ws.segments * BAY_LEN) / 2;
+      const midDist = APOTHEM + ws.length / 2;
       this.desiredOrbitTarget.set(ws.dirX * midDist, 2.5, ws.dirZ * midDist);
       this.desiredOrbitSpherical = {
-        radius: Math.min(90, 22 + ws.segments * 8),
+        radius: Math.min(92, Math.max(24, ws.length * 0.95 + 12)),
         phi: 1.0,
         theta: ws.angle + 0.55,
       };
@@ -1488,6 +1525,7 @@ export class MuseumEngine {
     if (paused) {
       this.keysPressed = {};
       this.touchMove = { forward: false, backward: false, left: false, right: false };
+      this.joystickInput = { x: 0, y: 0 };
       this.isPointerDown = false;
     }
   }
@@ -1518,12 +1556,101 @@ export class MuseumEngine {
     }
   }
 
-  public extendActiveWing(): void {
-    const targetId =
-      this.currentWingId ||
-      (this.wingStates.has(this.activeLocationId) ? this.activeLocationId : null);
-    if (targetId) {
-      this.appendWingBay(targetId, false);
+  /**
+   * Renders a crisp, transparent-background 3D studio portrait of the ACTUAL loaded VRM presenter
+   * striking the chosen pose, ready to composite onto the Souvenir Photo Card.
+   */
+  public capturePresenterPortrait(roomId: string, poseId: string): string | null {
+    const presenter = this.presenters.get(roomId);
+    const wingState = this.wingStates.get(roomId);
+    if (!presenter || !wingState) return null;
+
+    const prevBg = this.scene.background;
+    const prevFog = this.scene.fog;
+    const prevExposure = this.renderer.toneMappingExposure;
+    const prevClearColor = new THREE.Color();
+    this.renderer.getClearColor(prevClearColor);
+    const prevClearAlpha = this.renderer.getClearAlpha();
+    const prevSize = new THREE.Vector2();
+    this.renderer.getSize(prevSize);
+
+    const hiddenSceneChildren: THREE.Object3D[] = [];
+    const hiddenWingChildren: THREE.Object3D[] = [];
+    const prevPodiumVis = presenter.podiumGroup.visible;
+    const prevHitboxVis = presenter.hitbox.visible;
+
+    try {
+      // Keep only the target presenter's wing + global lights visible
+      for (const child of this.scene.children) {
+        if (child === wingState.wing || (child as THREE.Light).isLight) continue;
+        if (child.visible) {
+          child.visible = false;
+          hiddenSceneChildren.push(child);
+        }
+      }
+      for (const child of wingState.wing.children) {
+        if (child === presenter.group) continue;
+        if (child.visible) {
+          child.visible = false;
+          hiddenWingChildren.push(child);
+        }
+      }
+
+      presenter.podiumGroup.visible = false;
+      presenter.hitbox.visible = false;
+      presenter.setPortraitLightingBoost(true);
+      presenter.applyPhotoPose(poseId);
+
+      this.scene.updateMatrixWorld(true);
+      const modelRoot = presenter.getModelRoot();
+      const box = new THREE.Box3().setFromObject(modelRoot);
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+
+      // Compute presenter world forward direction (+Z in presenter local space)
+      const worldQuat = new THREE.Quaternion();
+      presenter.group.getWorldQuaternion(worldQuat);
+      const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(worldQuat).normalize();
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(worldQuat).normalize();
+
+      const portraitW = 540;
+      const portraitH = 660;
+      const portraitCam = new THREE.PerspectiveCamera(32, portraitW / portraitH, 0.1, 30);
+      const maxDim = Math.max(size.y, size.x * 1.15, 0.9);
+      const camDist = maxDim * 2.15;
+
+      portraitCam.position
+        .copy(center)
+        .addScaledVector(forward, camDist)
+        .addScaledVector(right, maxDim * 0.06);
+      portraitCam.position.y = center.y + size.y * 0.04;
+      portraitCam.lookAt(center.x, center.y + size.y * 0.02, center.z);
+
+      this.scene.background = null;
+      this.scene.fog = null;
+      this.renderer.toneMappingExposure = Math.min(Math.max(prevExposure, 1.02), 1.06);
+      this.renderer.setSize(portraitW, portraitH, false);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear();
+      this.renderer.render(this.scene, portraitCam);
+
+      return this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    } finally {
+      for (const obj of hiddenSceneChildren) obj.visible = true;
+      for (const obj of hiddenWingChildren) obj.visible = true;
+      presenter.podiumGroup.visible = prevPodiumVis;
+      presenter.hitbox.visible = prevHitboxVis;
+      presenter.setPortraitLightingBoost(false);
+      this.scene.background = prevBg;
+      this.scene.fog = prevFog;
+      this.renderer.toneMappingExposure = prevExposure;
+      this.renderer.setClearColor(prevClearColor, prevClearAlpha);
+      this.renderer.setSize(prevSize.x, prevSize.y, false);
+      this.renderer.render(this.scene, this.camera);
     }
   }
 
@@ -1541,6 +1668,22 @@ export class MuseumEngine {
       this.standUpFromBench();
     }
     this.touchMove[dir] = active;
+  }
+
+  public setJoystickInput(x: number, y: number): void {
+    if (this.inputPaused) {
+      this.joystickInput = { x: 0, y: 0 };
+      return;
+    }
+    const mag = Math.hypot(x, y);
+    if (mag > 0.15 && this.seatedBench) {
+      this.standUpFromBench();
+    }
+    if (mag > 1) {
+      this.joystickInput = { x: x / mag, y: y / mag };
+    } else {
+      this.joystickInput = { x, y };
+    }
   }
 
   private sitOnBench(benchRecord: BenchRecord): void {
@@ -1587,7 +1730,7 @@ export class MuseumEngine {
     this.emitState(true, null);
   }
 
-  private detectPlayerZoneAndInfiniteExtend(): void {
+  private detectPlayerZone(): void {
     if (this.mode !== 'walk') return;
 
     const x = this.walkPos.x;
@@ -1609,15 +1752,13 @@ export class MuseumEngine {
       for (const ws of this.wingStates.values()) {
         const d = x * ws.dirX + z * ws.dirZ;
         const t = x * ws.tanX + z * ws.tanZ;
-        if (d >= APOTHEM + 0.35 && Math.abs(t) <= ROOM_W / 2 + 0.5) {
+        if (d >= APOTHEM + 0.35 && d <= APOTHEM + ws.length + 0.4 && Math.abs(t) <= ROOM_W / 2 + 0.5) {
           detectedId = ws.room.id;
           detectedWing = ws;
-          ws.corridorLight.position.z = d;
-
-          const currentEndD = APOTHEM + ws.segments * BAY_LEN;
-          if (d > currentEndD - 13.5) {
-            this.appendWingBay(ws.room.id, false);
-          }
+          ws.corridorLight.position.z = Math.max(
+            APOTHEM + 3.0,
+            Math.min(APOTHEM + ws.length - 3.0, d)
+          );
           break;
         }
       }
@@ -1669,7 +1810,7 @@ export class MuseumEngine {
     }
 
     let best: InteractionTarget | null = null;
-    let bestDist = 6.2;
+    let bestDist = 6.0;
 
     for (const presenter of this.presenters.values()) {
       presenter.getWorldPosition(this.scratchWorldPos);
@@ -1683,6 +1824,7 @@ export class MuseumEngine {
           type: 'presenter',
           id: presenter.room.id,
           label: `گفتگو با ${presenter.room.presenterName} (F)`,
+          accentHex: presenter.room.accentHex,
         };
       }
     }
@@ -1701,7 +1843,30 @@ export class MuseumEngine {
             booth.id === 'photo-booth'
               ? 'ورود به غرفه عکس یادگاری و دیوار خاطرات (F)'
               : 'شروع چالش علمی و نشان افتخار VIP (F)',
+          accentHex: booth.id === 'photo-booth' ? '#f59e0b' : '#10b981',
         };
+      }
+    }
+
+    // Check nearby project booths inside the current hall
+    if (this.currentWingId) {
+      const maxBoothDist = Math.min(bestDist, 4.15);
+      let closestProjectDist = maxBoothDist;
+      for (const pb of this.projectBooths) {
+        if (pb.roomId !== this.currentWingId) continue;
+        const dist = Math.hypot(
+          this.walkPos.x - pb.worldPos.x,
+          this.walkPos.z - pb.worldPos.z
+        );
+        if (dist < closestProjectDist) {
+          closestProjectDist = dist;
+          best = {
+            type: 'project',
+            id: pb.project.id,
+            label: `مشاهده پروژه «${pb.project.title}» (E / F)`,
+            accentHex: pb.project.theme?.primaryHex,
+          };
+        }
       }
     }
 
@@ -1737,9 +1902,9 @@ export class MuseumEngine {
       activeAccentHex = MUSEUM_DATA.quizBooth.accentHex;
     } else if (activeWing) {
       activeTitle = activeWing.room.title;
-      activeSubtitle = `${activeWing.room.school} • طول فعلی: ${toPersianDigits(
-        activeWing.segments * BAY_LEN
-      )} متر (بخش ${toPersianDigits(activeWing.segments)})`;
+      activeSubtitle = `${toPersianDigits(activeWing.projectCount)} پروژه نمایشگاهی • طول تالار ${toPersianDigits(
+        Math.round(activeWing.length)
+      )} متر`;
       activeAccentHex = activeWing.room.accentHex;
     }
 
@@ -1760,8 +1925,8 @@ export class MuseumEngine {
       activeSubtitle,
       activeAccentHex,
       activeWingId: activeWing ? activeWing.room.id : null,
-      activeWingSegments: activeWing ? activeWing.segments : 0,
-      activeWingLengthMeters: activeWing ? activeWing.segments * BAY_LEN : 0,
+      activeWingProjectCount: activeWing ? activeWing.projectCount : 0,
+      activeWingLengthMeters: activeWing ? Math.round(activeWing.length) : 0,
       benchActionLabel,
       nearbyInteraction: this.nearbyInteraction,
       isSeated: Boolean(this.seatedBench),
@@ -1866,15 +2031,16 @@ export class MuseumEngine {
       'touchstart',
       (ev) => {
         const e = ev as TouchEvent;
-        if (e.touches.length === 1) {
+        const touches = e.targetTouches.length > 0 ? e.targetTouches : e.touches;
+        if (touches.length === 1) {
           this.isPointerDown = true;
-          this.pointerDownPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-          this.lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        } else if (e.touches.length === 2) {
+          this.pointerDownPos = { x: touches[0].clientX, y: touches[0].clientY };
+          this.lastPointerPos = { x: touches[0].clientX, y: touches[0].clientY };
+        } else if (touches.length === 2) {
           this.isPointerDown = false;
           this.pinchStartDist = Math.hypot(
-            e.touches[0].clientX - e.touches[1].clientX,
-            e.touches[0].clientY - e.touches[1].clientY
+            touches[0].clientX - touches[1].clientX,
+            touches[0].clientY - touches[1].clientY
           );
           this.pinchStartRadius = this.desiredOrbitSpherical.radius;
         }
@@ -1887,10 +2053,11 @@ export class MuseumEngine {
       'touchmove',
       (ev) => {
         const e = ev as TouchEvent;
-        if (e.touches.length === 1 && this.isPointerDown) {
-          const dx = e.touches[0].clientX - this.lastPointerPos.x;
-          const dy = e.touches[0].clientY - this.lastPointerPos.y;
-          this.lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        const touches = e.targetTouches.length > 0 ? e.targetTouches : e.touches;
+        if (touches.length === 1 && this.isPointerDown) {
+          const dx = touches[0].clientX - this.lastPointerPos.x;
+          const dy = touches[0].clientY - this.lastPointerPos.y;
+          this.lastPointerPos = { x: touches[0].clientX, y: touches[0].clientY };
 
           if (this.mode === 'orbit') {
             this.desiredOrbitSpherical.theta -= dx * 0.0075;
@@ -1902,10 +2069,10 @@ export class MuseumEngine {
             this.walkYaw -= dx * 0.0052;
             this.walkPitch = Math.max(-0.58, Math.min(0.68, this.walkPitch - dy * 0.0045));
           }
-        } else if (e.touches.length === 2 && this.mode === 'orbit') {
+        } else if (touches.length === 2 && this.mode === 'orbit') {
           const dist = Math.hypot(
-            e.touches[0].clientX - e.touches[1].clientX,
-            e.touches[0].clientY - e.touches[1].clientY
+            touches[0].clientX - touches[1].clientX,
+            touches[0].clientY - touches[1].clientY
           );
           if (this.pinchStartDist > 0) {
             this.desiredOrbitSpherical.radius = Math.max(
@@ -1920,7 +2087,7 @@ export class MuseumEngine {
 
     this.bindEvent(dom, 'touchend', (ev) => {
       const e = ev as TouchEvent;
-      if (this.isPointerDown && e.changedTouches.length === 1) {
+      if (this.isPointerDown && e.changedTouches.length === 1 && e.targetTouches.length === 0) {
         const t = e.changedTouches[0];
         const moveDist = Math.hypot(
           t.clientX - this.pointerDownPos.x,
@@ -1930,7 +2097,9 @@ export class MuseumEngine {
           this.handleCanvasTap(t.clientX, t.clientY);
         }
       }
-      this.isPointerDown = false;
+      if (e.targetTouches.length === 0) {
+        this.isPointerDown = false;
+      }
     });
 
     this.bindEvent(window, 'keydown', (ev) => {
@@ -1939,7 +2108,11 @@ export class MuseumEngine {
       this.keysPressed[e.code] = true;
 
       if (e.code === 'KeyE') {
-        this.toggleBenchAction();
+        if (this.seatedBench || this.nearbyBench) {
+          this.toggleBenchAction();
+        } else if (this.nearbyInteraction?.type === 'project') {
+          this.triggerNearbyInteraction();
+        }
       } else if (e.code === 'KeyF') {
         this.triggerNearbyInteraction();
       } else if (
@@ -1982,10 +2155,19 @@ export class MuseumEngine {
 
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
 
-    // 1. Check 3D VRM Presenters & 2 Entertainment Booths first
+    // 1. Check 3D VRM Presenters, 2 Entertainment Booths & 50 Project Desks first
     const interactionHits = this.raycaster.intersectObjects(this.interactionHitboxes, false);
     if (interactionHits.length > 0) {
       const data = interactionHits[0].object.userData;
+      if (data.projectId && this.onInteractionTrigger) {
+        this.onInteractionTrigger({
+          type: 'project',
+          id: String(data.projectId),
+          label: `مشاهده پروژه «${String(data.projectTitle ?? '')}»`,
+          accentHex: typeof data.projectAccentHex === 'string' ? data.projectAccentHex : undefined,
+        });
+        return;
+      }
       if (data.presenterRoomId && this.onInteractionTrigger) {
         const room = MUSEUM_DATA.rooms.find((r) => r.id === data.presenterRoomId);
         if (room) {
@@ -1993,6 +2175,7 @@ export class MuseumEngine {
             type: 'presenter',
             id: room.id,
             label: `گفتگو با ${room.presenterName}`,
+            accentHex: room.accentHex,
           });
           return;
         }
@@ -2104,6 +2287,14 @@ export class MuseumEngine {
       booth.update(dt, elapsed);
     }
 
+    // Proximity-culled 3D Project Desks (sleeping booths do zero animation work)
+    const playerX = this.mode === 'walk' ? this.walkPos.x : this.orbitTarget.x;
+    const playerZ = this.mode === 'walk' ? this.walkPos.z : this.orbitTarget.z;
+    const activeBoothWingId = this.mode === 'walk' ? this.currentWingId : null;
+    for (const pb of this.projectBooths) {
+      pb.update(dt, elapsed, playerX, playerZ, activeBoothWingId, this.performanceMode);
+    }
+
     // 3. Camera & Walk Kinematics (with full exact Circle + OBB collision sliding)
     if (this.mode === 'orbit') {
       const lerpFactor = 1 - Math.exp(-7 * dt);
@@ -2143,19 +2334,23 @@ export class MuseumEngine {
           moveSide -= 1;
         }
 
-        if (moveFwd !== 0 || moveSide !== 0) {
+        // Blend smooth analog mobile joystick input
+        moveFwd += this.joystickInput.y;
+        moveSide += this.joystickInput.x;
+
+        const inputLen = Math.hypot(moveFwd, moveSide);
+        if (inputLen > 0.001) {
           const fwdX = -Math.sin(this.walkYaw);
           const fwdZ = -Math.cos(this.walkYaw);
           const rightX = Math.cos(this.walkYaw);
           const rightZ = -Math.sin(this.walkYaw);
 
-          let dx = fwdX * moveFwd + rightX * moveSide;
-          let dz = fwdZ * moveFwd + rightZ * moveSide;
-          const len = Math.hypot(dx, dz);
-          if (len > 0) {
-            dx = (dx / len) * speed;
-            dz = (dz / len) * speed;
-          }
+          const scaledSpeed = speed * Math.min(1, inputLen);
+          const normFwd = moveFwd / inputLen;
+          const normSide = moveSide / inputLen;
+
+          const dx = (fwdX * normFwd + rightX * normSide) * scaledSpeed;
+          const dz = (fwdZ * normFwd + rightZ * normSide) * scaledSpeed;
 
           const resolved = resolveMovementWithCollisions(
             this.walkPos.x,
@@ -2182,7 +2377,7 @@ export class MuseumEngine {
       );
       this.camera.lookAt(this.scratchLookTarget);
 
-      this.detectPlayerZoneAndInfiniteExtend();
+      this.detectPlayerZone();
       this.checkNearbyBench();
       this.checkNearbyInteraction();
     }
@@ -2221,6 +2416,8 @@ export class MuseumEngine {
       presenter.dispose();
     }
     this.presenters.clear();
+    this.projectBooths = [];
+    this.boothAssetPool.dispose();
 
     this.weather?.dispose();
     this.textureBank?.dispose();

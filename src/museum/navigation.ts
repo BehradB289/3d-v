@@ -1,4 +1,5 @@
-import { APOTHEM, BAY_LEN, ROOM_W } from './constants';
+import { APOTHEM, ROOM_W } from './constants';
+import { HALL_LAYOUT_CONSTANTS } from './hallLayout';
 
 export interface WingGeometryInfo {
   id: string;
@@ -6,7 +7,8 @@ export interface WingGeometryInfo {
   dirZ: number;
   tanX: number;
   tanZ: number;
-  segments: number;
+  /** Exact data-driven interior length of this hall in meters starting from APOTHEM */
+  length: number;
 }
 
 export function isWalkablePosition(
@@ -39,25 +41,25 @@ export function isWalkablePosition(
     return true;
   }
 
-  // All 6 Infinite Gallery Wings (Dynamic length = segments * BAY_LEN)
+  // All 6 Data-Driven Gallery Wings (Exact length computed from project count)
   for (const ws of wings) {
     const d = x * ws.dirX + z * ws.dirZ;
     const t = x * ws.tanX + z * ws.tanZ;
-    const totalWingLen = ws.segments * BAY_LEN;
+    const totalWingLen = ws.length;
 
     // Archway Throat
     if (d >= APOTHEM - 1.2 && d <= APOTHEM + 0.9 && Math.abs(t) <= 2.05) {
       return true;
     }
-    // Wing Interior (Up to Dynamic Infinite Length)
+    // Wing Interior (Up to Exact Data-Driven Back Wall)
     if (
       d > APOTHEM + 0.9 &&
       d <= APOTHEM + totalWingLen - 1.0 &&
       Math.abs(t) <= ROOM_W / 2 - 0.65
     ) {
-      // Avoid Bay 0 Hero Pedestal
-      const distHero = Math.hypot(t, d - (APOTHEM + BAY_LEN / 2));
-      if (distHero < 2.0) return false;
+      // Avoid Entrance Hero Pedestal
+      const distHero = Math.hypot(t, d - (APOTHEM + HALL_LAYOUT_CONSTANTS.heroOffsetZ));
+      if (distHero < HALL_LAYOUT_CONSTANTS.heroColliderRadius + 0.44) return false;
       return true;
     }
   }
@@ -91,7 +93,7 @@ export function isUnderMuseumRoof(
   for (const ws of wings) {
     const d = x * ws.dirX + z * ws.dirZ;
     const t = x * ws.tanX + z * ws.tanZ;
-    const totalWingLen = ws.segments * BAY_LEN;
+    const totalWingLen = ws.length;
     if (
       d >= APOTHEM - 0.3 &&
       d <= APOTHEM + totalWingLen + 0.6 &&

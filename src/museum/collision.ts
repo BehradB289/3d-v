@@ -1,4 +1,4 @@
-import { APOTHEM, BAY_LEN, PLAYER_RADIUS, ROOM_W } from './constants';
+import { APOTHEM, PLAYER_RADIUS, ROOM_W } from './constants';
 import { WingGeometryInfo } from './navigation';
 
 export interface CircleCollider {
@@ -26,7 +26,7 @@ export interface CollisionWorld {
 
 /**
  * Checks whether the player's body circle lies completely within the architectural
- * walkable corridor/rotunda/entrance shell (walls, doorways, and far end-caps).
+ * walkable corridor/rotunda/entrance shell (walls, doorways, and exact back feature walls).
  */
 export function isInsideArchitecturalBounds(
   x: number,
@@ -58,18 +58,18 @@ export function isInsideArchitecturalBounds(
     return true;
   }
 
-  // 4. All 6 Infinite Gallery Wings (dynamic length = segments * BAY_LEN)
+  // 4. All 6 Data-Driven Gallery Wings (exact length derived from project count)
   for (const ws of wings) {
     const d = x * ws.dirX + z * ws.dirZ;
     const t = x * ws.tanX + z * ws.tanZ;
-    const totalWingLen = ws.segments * BAY_LEN;
+    const totalWingLen = ws.length;
 
     // Archway throat between Rotunda and Wing
     if (d >= APOTHEM - 1.2 && d <= APOTHEM + 0.9 && Math.abs(t) <= 2.3 - playerRadius) {
       return true;
     }
 
-    // Wing interior corridor up to dynamic back feature wall
+    // Wing interior corridor up to exact back feature wall
     if (
       d > APOTHEM + 0.9 &&
       d <= APOTHEM + totalWingLen - wallMargin &&

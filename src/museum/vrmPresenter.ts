@@ -212,10 +212,12 @@ function buildPreviewAvatar(room: GalleryRoomConfig): PreviewAvatarRig {
 export class PresenterUnit {
   public readonly room: GalleryRoomConfig;
   public readonly group = new THREE.Group();
+  public readonly podiumGroup = new THREE.Group();
   public readonly hitbox: THREE.Mesh;
 
   private previewRig: PreviewAvatarRig;
   private vrm: VRM | null = null;
+  private studioKeyLight: THREE.PointLight;
   private lockedVrmPos = new THREE.Vector3(0, PRESENTER_PODIUM_LOCAL.height, 0);
   private lockedHipsXZ: { x: number; z: number } | null = null;
 
@@ -307,7 +309,13 @@ export class PresenterUnit {
     plaqueFace.position.set(0, 0.148, PRESENTER_PODIUM_LOCAL.radius + 0.085);
     plaqueFace.rotation.x = -0.35;
 
-    this.group.add(podiumBase, podiumTop, glowRing, plaqueStand, plaqueFace);
+    this.podiumGroup.add(podiumBase, podiumTop, glowRing, plaqueStand, plaqueFace);
+    this.group.add(this.podiumGroup);
+
+    // Dedicated warm front studio key light so VRM faces & outfits are always brightly lit
+    this.studioKeyLight = new THREE.PointLight(0xfff9f0, 2.9, 7.2, 1.2);
+    this.studioKeyLight.position.set(0, 2.2, 1.7);
+    this.group.add(this.studioKeyLight);
 
     // 2. Stylish Animated 3D Preview Presenter (zero-error default until .vrm is uploaded)
     this.previewRig = buildPreviewAvatar(room);
@@ -331,12 +339,21 @@ export class PresenterUnit {
     return target.setFromMatrixPosition(this.group.matrixWorld);
   }
 
+  public getModelRoot(): THREE.Object3D {
+    return this.vrm ? this.vrm.scene : this.previewRig.root;
+  }
+
+  public setPortraitLightingBoost(active: boolean): void {
+    this.studioKeyLight.intensity = active ? 3.2 : this.optimizedMode ? 2.2 : 2.9;
+  }
+
   public setSpeaking(durationSec: number, currentElapsed: number): void {
     this.speakingUntil = Math.max(this.speakingUntil, currentElapsed + Math.max(1.2, durationSec));
   }
 
   public setOptimizedMode(enabled: boolean): void {
     this.optimizedMode = enabled;
+    this.studioKeyLight.intensity = enabled ? 2.2 : 2.9;
   }
 
   private async tryLoadRealVrm(): Promise<void> {
@@ -401,6 +418,45 @@ export class PresenterUnit {
             if (obj instanceof THREE.Mesh) {
               obj.frustumCulled = false;
               obj.castShadow = !this.optimizedMode;
+
+              // Gently brighten VRM MToon & standard materials so faces/outfits look vibrant indoors
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const rawMat of mats) {
+                if (!rawMat) continue;
+                const m = rawMat as THREE.Material & {
+                  isMToonMaterial?: boolean;
+                  isOutline?: boolean;
+                  color?: THREE.Color;
+                  shadeColorFactor?: THREE.Color;
+                  giEqualizationFactor?: number;
+                  shadingShiftFactor?: number;
+                  emissive?: THREE.Color;
+                  emissiveIntensity?: number;
+                  map?: THREE.Texture | null;
+                };
+                if (m.isMToonMaterial) {
+                  if (m.isOutline) continue;
+                  if (typeof m.giEqualizationFactor === 'number') {
+                    m.giEqualizationFactor = Math.max(m.giEqualizationFactor, 0.65);
+                  }
+                  if (typeof m.shadingShiftFactor === 'number') {
+                    m.shadingShiftFactor = Math.min(m.shadingShiftFactor, -0.14);
+                  }
+                  if (m.color && m.shadeColorFactor) {
+                    m.shadeColorFactor.lerp(m.color, 0.34);
+                  }
+                  if (m.emissive) {
+                    m.emissive.setRGB(0.025, 0.024, 0.022);
+                    m.emissiveIntensity = 1.0;
+                  }
+                  rawMat.needsUpdate = true;
+                } else if (m instanceof THREE.MeshStandardMaterial) {
+                  m.emissive.setRGB(0.03, 0.028, 0.026);
+                  m.emissiveIntensity = 1.0;
+                  m.envMapIntensity = Math.max(m.envMapIntensity, 1.15);
+                  m.needsUpdate = true;
+                }
+              }
             }
           });
 
@@ -482,6 +538,108 @@ export class PresenterUnit {
       rLower.rotation.z = THREE.MathUtils.lerp(0, 1.05 + waveOsc, wave);
       rLower.rotation.y = THREE.MathUtils.lerp(isSpeaking ? -0.52 : -0.18, -0.25, wave);
       rLower.rotation.x = THREE.MathUtils.lerp(isSpeaking ? -0.3 : -0.1, -0.4, wave);
+    }
+  }
+
+  /**
+   * Poses the real 3D VRM presenter (or preview rig) cleanly for Souvenir Photo Booth portraits.
+   */
+  public applyPhotoPose(poseId: string): void {
+    if (this.vrm) {
+      this.vrm.scene.position.copy(this.lockedVrmPos);
+      const h = this.vrm.humanoid;
+      const em = this.vrm.expressionManager;
+
+      // Reset base neutral pose first
+      this.applyRelaxedPose(this.vrm, 0, 0, 0, 0, false);
+
+      if (h) {
+        const spine = h.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+        const head = h.getNormalizedBoneNode(VRMHumanBoneName.Head);
+        const lUpper = h.getNormalizedBoneNode(VRMHumanBoneName.LeftUpperArm);
+        const lLower = h.getNormalizedBoneNode(VRMHumanBoneName.LeftLowerArm);
+        const rUpper = h.getNormalizedBoneNode(VRMHumanBoneName.RightUpperArm);
+        const rLower = h.getNormalizedBoneNode(VRMHumanBoneName.RightLowerArm);
+
+        if (poseId === 'welcome') {
+          if (head) {
+            head.rotation.z = -0.08;
+            head.rotation.y = 0.06;
+          }
+          if (rUpper) {
+            rUpper.rotation.z = -0.22;
+            rUpper.rotation.x = -0.35;
+          }
+          if (rLower) {
+            rLower.rotation.z = 1.1;
+            rLower.rotation.x = -0.35;
+          }
+        } else if (poseId === 'discovery') {
+          if (spine) spine.rotation.y = 0.08;
+          if (head) head.rotation.z = 0.07;
+          if (lUpper) {
+            lUpper.rotation.z = 0.72;
+            lUpper.rotation.x = -0.42;
+          }
+          if (lLower) lLower.rotation.y = 0.55;
+          if (rUpper) {
+            rUpper.rotation.z = -0.78;
+            rUpper.rotation.x = -0.36;
+          }
+          if (rLower) rLower.rotation.y = -0.45;
+        } else if (poseId === 'celebration') {
+          if (head) head.rotation.x = -0.06;
+          if (lUpper) {
+            lUpper.rotation.z = 0.15;
+            lUpper.rotation.x = -0.25;
+          }
+          if (lLower) lLower.rotation.z = -0.75;
+          if (rUpper) {
+            rUpper.rotation.z = -0.15;
+            rUpper.rotation.x = -0.25;
+          }
+          if (rLower) rLower.rotation.z = 0.75;
+        } else {
+          // gallery poise
+          if (spine) spine.rotation.y = -0.08;
+          if (head) head.rotation.y = 0.1;
+          if (lUpper) {
+            lUpper.rotation.z = 0.95;
+            lUpper.rotation.x = -0.24;
+          }
+        }
+      }
+
+      if (em) {
+        em.setValue('blink', 0);
+        em.setValue('aa', poseId === 'celebration' ? 0.25 : 0);
+        em.setValue('ih', 0);
+        em.setValue('ou', 0);
+        try {
+          em.setValue('happy', poseId === 'celebration' ? 0.85 : 0.45);
+        } catch {
+          // Expression optional on custom VRM
+        }
+      }
+
+      this.vrm.update(0.016);
+      this.vrm.scene.updateMatrixWorld(true);
+    } else {
+      const rig = this.previewRig;
+      rig.headGroup.rotation.set(0, 0, poseId === 'discovery' ? 0.08 : -0.05);
+      rig.leftEye.scale.y = 1;
+      rig.rightEye.scale.y = 1;
+      rig.leftArm.rotation.set(
+        poseId === 'celebration' ? -0.4 : poseId === 'discovery' ? -0.45 : 0,
+        0,
+        poseId === 'celebration' ? 2.2 : 0.18
+      );
+      rig.rightArm.rotation.set(
+        poseId === 'welcome' || poseId === 'celebration' ? -0.35 : -0.2,
+        0,
+        poseId === 'welcome' || poseId === 'celebration' ? -2.25 : -0.2
+      );
+      rig.root.updateMatrixWorld(true);
     }
   }
 

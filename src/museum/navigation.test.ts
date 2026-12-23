@@ -1,61 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { APOTHEM, BAY_LEN, MUSEUM_DATA } from './constants';
+import { PROJECTS } from '../data/projects';
+import { APOTHEM, MUSEUM_DATA } from './constants';
+import { computeHallLayout, getProjectsForRoom } from './hallLayout';
 import { isUnderMuseumRoof, isWalkablePosition, WingGeometryInfo } from './navigation';
 
-function createTestWings(segments = 1): WingGeometryInfo[] {
+function createTestWings(): WingGeometryInfo[] {
   return MUSEUM_DATA.rooms.map((room) => {
     const angle = room.sector * (Math.PI / 4);
+    const plan = computeHallLayout(room.id, room.shortName, getProjectsForRoom(room.id, PROJECTS));
     return {
       id: room.id,
       dirX: Math.sin(angle),
       dirZ: Math.cos(angle),
       tanX: Math.cos(angle),
       tanZ: -Math.sin(angle),
-      segments,
+      length: plan.totalLength,
     };
   });
 }
 
 test('entrance spawn, doorway throat, and rotunda walkability behave accurately', () => {
-  const wings = createTestWings(1);
-  // Spawn point outside entrance facing full poster & autumn trees
+  const wings = createTestWings();
   assert.equal(isWalkablePosition(0, APOTHEM + 18.8, wings), true);
-  // Entrance doorway throat
   assert.equal(isWalkablePosition(0, APOTHEM, wings), true);
-  // Central rotunda walkway
   assert.equal(isWalkablePosition(0, 9.6, wings), true);
-  // Central reflection pool blocked
   assert.equal(isWalkablePosition(0, 0, wings), false);
-  // Totem obstacle blocked
   assert.equal(isWalkablePosition(4.15, APOTHEM + 8.0, wings), false);
 });
 
-test('infinite gallery extension opens walkability into newly added bays', () => {
-  const singleBay = createTestWings(1);
-  const extendedBay = createTestWings(2);
-  const room2 = singleBay[1]; // sector 2 -> +X axis
+test('data-driven gallery bounds allow full walkability up to the exact back wall of each hall', () => {
+  const wings = createTestWings();
+  const sciWing = wings.find((w) => w.id === 'room-5')!; // Science & Research (19 projects, long hall)
+  const artWing = wings.find((w) => w.id === 'room-6')!; // Art & Design (2 projects, compact hall)
 
-  const deepD = APOTHEM + BAY_LEN + 6.0;
-  const x = room2.dirX * deepD;
-  const z = room2.dirZ * deepD;
+  const deepSciD = APOTHEM + sciWing.length - 1.8;
+  assert.equal(isWalkablePosition(sciWing.dirX * deepSciD, sciWing.dirZ * deepSciD, wings), true);
 
-  assert.equal(isWalkablePosition(x, z, singleBay), false);
-  assert.equal(isWalkablePosition(x, z, extendedBay), true);
+  const pastSciD = APOTHEM + sciWing.length + 0.5;
+  assert.equal(isWalkablePosition(sciWing.dirX * pastSciD, sciWing.dirZ * pastSciD, wings), false);
+
+  const pastArtD = APOTHEM + artWing.length + 1.0;
+  assert.equal(isWalkablePosition(artWing.dirX * pastArtD, artWing.dirZ * pastArtD, wings), false);
 });
 
-test('isUnderMuseumRoof keeps rain outdoors and dry inside rotunda, canopy, and wings', () => {
-  const wings = createTestWings(2);
-  // Inside rotunda
+test('isUnderMuseumRoof keeps rain outdoors and dry inside rotunda, canopy, and exact-length wings', () => {
+  const wings = createTestWings();
   assert.equal(isUnderMuseumRoof(0, 0, wings), true);
-  // Under entrance canopy
   assert.equal(isUnderMuseumRoof(0, APOTHEM + 3.0, wings), true);
-  // Out in open entrance plaza
   assert.equal(isUnderMuseumRoof(0, APOTHEM + 12.0, wings), false);
-  // Inside extended wing 2
-  const w = wings[1];
+
+  const sciWing = wings.find((w) => w.id === 'room-5')!;
+  const nearBackD = APOTHEM + sciWing.length - 2.0;
+  assert.equal(isUnderMuseumRoof(sciWing.dirX * nearBackD, sciWing.dirZ * nearBackD, wings), true);
+  const outsideBackD = APOTHEM + sciWing.length + 3.0;
   assert.equal(
-    isUnderMuseumRoof(w.dirX * (APOTHEM + BAY_LEN + 5), w.dirZ * (APOTHEM + BAY_LEN + 5), wings),
-    true
+    isUnderMuseumRoof(sciWing.dirX * outsideBackD, sciWing.dirZ * outsideBackD, wings),
+    false
   );
 });

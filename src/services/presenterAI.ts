@@ -1,20 +1,25 @@
-import { getGeminiConfig, resolvePublicAsset } from '../config/geminiConfig';
+import { getGeminiConfig } from '../config/geminiConfig';
+import { PROJECTS } from '../data/projects';
 import { MUSEUM_DATA } from '../museum/constants';
+import { getProjectsForRoom } from '../museum/hallLayout';
+import { toPersianDigits } from '../museum/iranAtmosphere';
+import { getGradeLevelPersianLabel, ProjectItem } from '../types/project';
 
-export interface ProjectItem {
+export interface PresenterProjectSummary {
   id: string;
   title: string;
   creators: string;
   grade: string;
   summary: string;
   highlights: string[];
+  tags?: string[];
 }
 
 export interface HallProjectsEntry {
   presenterName: string;
   presenterRole: string;
   greeting: string;
-  projects: ProjectItem[];
+  projects: PresenterProjectSummary[];
 }
 
 export interface ExhibitionProjectsDatabase {
@@ -28,39 +33,73 @@ export interface ChatTurn {
   text: string;
 }
 
-const FALLBACK_DB: ExhibitionProjectsDatabase = {
-  exhibitionTitle: 'نمایشگاه مجتمع علوم پزشکی شیراز',
-  season: 'نمایشگاه پاییزی سامانه ویترین',
-  halls: Object.fromEntries(
-    MUSEUM_DATA.rooms.map((r) => [
-      r.id,
-      {
-        presenterName: r.presenterName,
-        presenterRole: `مجری تخصصی ${r.title}`,
-        greeting: `سلام و خوش آمدید به ${r.title}! درباره پروژه‌های ${r.school} هر سوالی دارید بپرسید.`,
-        projects: [],
-      },
-    ])
-  ),
+const PRESENTER_PERSONALITIES: Record<string, { role: string; intro: string }> = {
+  'room-1': {
+    role: 'نگهبان سبز تالار پزشکی و زیست',
+    intro: 'سلام بهاری در دل پاییز! من دکتر جوانه‌ام و با جوانه روی سرم مراقب سلامت و زیست‌فناوری این تالارم.',
+  },
+  'room-2': {
+    role: 'مغز ابری تالار هوش مصنوعی',
+    intro: 'درود هوشمندانه! من هوشنگ ابری هستم؛ کل مدل‌های یادگیری ماشین اینجا تو ابرهای کله‌ام پردازش میشه!',
+  },
+  'room-3': {
+    role: 'گربه باگ‌گیر تالار کدنویسی',
+    intro: 'میو‌کد! من پیشی‌کد هستم؛ باگ‌های نرم‌افزاری رو قبل از کامپایل شکار می‌کنم.',
+  },
+  'room-4': {
+    role: 'مخترع خوش‌خنده تالار فنی و مهندسی',
+    intro: 'به به، خوش اومدی به کارگاه! من اوستا پیچ‌مهره‌ام؛ هر چی چرخ‌دنده، ربات و سازه اینجاست زیر دست خودم ردیف شده!',
+  },
+  'room-5': {
+    role: 'دانشمند کنجکاو تالار علمی و پژوهشی',
+    intro: 'سلام کنجکاوِ عزیز! من پروفسور پشمکم؛ عاشق آزمایش‌های شیمی، اتم‌های شیطون و کهکشان‌های دور!',
+  },
+  'room-6': {
+    role: 'استاد سبیلو و عینک‌تک تالار هنر و طراحی',
+    intro: 'به به، صفا آوردی جانم! بنده اژدرخان هستم؛ با سبیل و عینک تک‌چشمم تک‌تک آثار هنری این گالری رو بهت نشون میدم!',
+  },
 };
 
-let cachedProjectsDb: ExhibitionProjectsDatabase | null = null;
+export function buildExhibitionDatabaseFromProjects(
+  projectsList: readonly ProjectItem[] = PROJECTS
+): ExhibitionProjectsDatabase {
+  const halls: Record<string, HallProjectsEntry> = {};
+
+  for (const room of MUSEUM_DATA.rooms) {
+    const hallProjects = getProjectsForRoom(room.id, projectsList);
+    const persona = PRESENTER_PERSONALITIES[room.id];
+    halls[room.id] = {
+      presenterName: room.presenterName,
+      presenterRole: persona?.role ?? `مجری تخصصی ${room.title}`,
+      greeting: `${persona?.intro ?? `سلام و خوش آمدید به ${room.title}!`} در این تالار ${toPersianDigits(
+        hallProjects.length
+      )} پروژه دانش‌آموزی برگزیده به نمایش گذاشته شده است. درباره هر پروژه یا سازنده آن سوالی دارید بپرسید.`,
+      projects: hallProjects.map((p) => ({
+        id: p.id,
+        title: p.title,
+        creators: p.creator?.fullName || p.author,
+        grade: p.creator?.gradeAndMajor
+          ? `${getGradeLevelPersianLabel(p.gradeLevel)} (${p.creator.gradeAndMajor})`
+          : getGradeLevelPersianLabel(p.gradeLevel),
+        summary: p.detailHook || p.subtitle,
+        highlights: p.highlights.map((h) => h.title),
+        tags: [...p.tags, ...p.capabilities],
+      })),
+    };
+  }
+
+  return {
+    exhibitionTitle: 'نمایشگاه مجتمع علوم پزشکی شیراز',
+    season: 'نمایشگاه پاییزی سامانه ویترین',
+    halls,
+  };
+}
+
+export const EXHIBITION_PROJECTS_DB: ExhibitionProjectsDatabase =
+  buildExhibitionDatabaseFromProjects(PROJECTS);
 
 export async function loadProjectsDatabase(): Promise<ExhibitionProjectsDatabase> {
-  if (cachedProjectsDb) return cachedProjectsDb;
-  try {
-    const url = resolvePublicAsset('data/projects.json');
-    const res = await fetch(url, { cache: 'no-cache' });
-    if (!res.ok) return FALLBACK_DB;
-    const data = (await res.json()) as ExhibitionProjectsDatabase;
-    if (data && data.halls) {
-      cachedProjectsDb = data;
-      return data;
-    }
-    return FALLBACK_DB;
-  } catch {
-    return FALLBACK_DB;
-  }
+  return EXHIBITION_PROJECTS_DB;
 }
 
 function normalizePersian(text: string): string {
@@ -75,9 +114,9 @@ function normalizePersian(text: string): string {
 export function generateLocalPresenterReply(
   roomId: string,
   userMessage: string,
-  db: ExhibitionProjectsDatabase
+  db: ExhibitionProjectsDatabase = EXHIBITION_PROJECTS_DB
 ): string {
-  const hall = db.halls[roomId] ?? FALLBACK_DB.halls[roomId];
+  const hall = db.halls[roomId] ?? EXHIBITION_PROJECTS_DB.halls[roomId];
   const room = MUSEUM_DATA.rooms.find((r) => r.id === roomId);
   const query = normalizePersian(userMessage);
 
@@ -87,11 +126,12 @@ export function generateLocalPresenterReply(
 
   // Greeting intent
   if (/^(سلام|درود|وقت بخیر|صبح بخیر|عصر بخیر|خوبی|چطوری)/.test(query)) {
-    const listSummary = hall.projects
-      .map((p, idx) => `${idx + 1}. «${p.title}» (${p.grade})`)
+    const sample = hall.projects
+      .slice(0, 3)
+      .map((p) => `«${p.title}»`)
       .join('، ');
     return `${hall.greeting}${
-      listSummary ? ` در این تالار پروژه‌های ${listSummary} به نمایش گذاشته شده‌اند. درباره کدام مورد بیشتر بدانیم؟` : ''
+      sample ? ` از جمله آثار این تالار می‌توان به ${sample} اشاره کرد. درباره کدام پروژه توضیح بدهم؟` : ''
     }`;
   }
 
@@ -101,24 +141,32 @@ export function generateLocalPresenterReply(
       return `در ${room?.title ?? 'این تالار'} آثار دانش‌آموزی ${room?.school ?? ''} به نمایش درآمده است.`;
     }
     const items = hall.projects
-      .map((p, idx) => `${idx + 1}) «${p.title}» از ${p.creators} (${p.grade}): ${p.summary}`)
+      .map((p, idx) => `${toPersianDigits(idx + 1)}) «${p.title}» — ${p.creators} (${p.grade})`)
       .join('\n');
-    return `در ${room?.title ?? 'این تالار'} این پروژه‌های برگزیده ارائه شده‌اند:\n${items}`;
+    return `در ${room?.title ?? 'این تالار'} ${toPersianDigits(
+      hall.projects.length
+    )} پروژه ثبت شده است:\n${items}\nبرای جزئیات هر پروژه، نام آن را بپرسید یا روی غرفه آن کلیک کنید.`;
   }
 
   // Score each project against tokens in user query
   const tokens = query.split(' ').filter((w) => w.length >= 2);
-  let bestProject: ProjectItem | null = null;
+  let bestProject: PresenterProjectSummary | null = null;
   let bestScore = 0;
 
   for (const project of hall.projects) {
     const haystack = normalizePersian(
-      `${project.title} ${project.creators} ${project.grade} ${project.summary} ${project.highlights.join(' ')}`
+      `${project.title} ${project.creators} ${project.grade} ${project.summary} ${project.highlights.join(
+        ' '
+      )} ${(project.tags ?? []).join(' ')}`
     );
+    const normTitle = normalizePersian(project.title);
+    const normCreator = normalizePersian(project.creators);
     let score = 0;
     for (const token of tokens) {
       if (haystack.includes(token)) {
-        score += normalizePersian(project.title).includes(token) ? 3 : 1;
+        if (normTitle.includes(token)) score += 4;
+        else if (normCreator.includes(token)) score += 3;
+        else score += 1;
       }
     }
     if (score > bestScore) {
@@ -130,9 +178,9 @@ export function generateLocalPresenterReply(
   if (bestProject && bestScore > 0) {
     const highlights =
       bestProject.highlights.length > 0
-        ? ` ویژگی‌های شاخص آن شامل ${bestProject.highlights.join('، ')} است.`
+        ? ` ویژگی‌های شاخص آن شامل ${bestProject.highlights.slice(0, 4).join('، ')} است.`
         : '';
-    return `پروژه «${bestProject.title}» توسط ${bestProject.creators} (مقطع ${bestProject.grade}) ساخته شده است. ${bestProject.summary}${highlights}`;
+    return `پروژه «${bestProject.title}» توسط ${bestProject.creators} (${bestProject.grade}) ارائه شده است. ${bestProject.summary}${highlights} برای دیدن ویدئو، گالری و اطلاعات تماس می‌توانید مستقیماً روی میز این پروژه در تالار کلیک کنید.`;
   }
 
   // Mentioning other halls or booths
@@ -140,10 +188,12 @@ export function generateLocalPresenterReply(
     return 'در بخش شمالی تالار مرکزی (سمت چپ و راست نمای شیشه‌ای باغ سرو)، دو غرفه سرگرمی داریم: غرفه عکس یادگاری و دیوار خاطرات، و غرفه چالش علمی با صدور نشان افتخار VIP! از نوار پایین صفحه هم می‌توانید مستقیم به آن‌ها بروید.';
   }
 
-  // Default informative response using the hall's featured project
+  // Default informative response using the hall's featured projects
   if (hall.projects.length > 0) {
     const featured = hall.projects[0];
-    return `من ${hall.presenterName}، ${hall.presenterRole} هستم. در این تالار ${hall.projects.length} پروژه برگزیده داریم؛ از جمله «${featured.title}» (${featured.summary}). می‌توانید نام هر پروژه را بپرسید یا روی کلیدهای پیشنهادی کلیک کنید.`;
+    return `من ${hall.presenterName}، ${hall.presenterRole} هستم. در این تالار ${toPersianDigits(
+      hall.projects.length
+    )} پروژه داریم؛ از جمله «${featured.title}» از ${featured.creators}. می‌توانید نام هر پروژه یا سازنده آن را بپرسید یا از کلیدهای پیشنهادی بالا استفاده کنید.`;
   }
 
   return `${hall.greeting} می‌توانید سوالات خود را درباره موضوعات ${room?.wallTags.join('، ') ?? 'نمایشگاه'} بپرسید.`;
@@ -195,7 +245,7 @@ export async function askPresenterAI(
   roomId: string,
   userMessage: string,
   history: ChatTurn[],
-  db: ExhibitionProjectsDatabase
+  db: ExhibitionProjectsDatabase = EXHIBITION_PROJECTS_DB
 ): Promise<{ reply: string; source: 'gemini' | 'local' }> {
   const cfg = getGeminiConfig();
 
@@ -260,7 +310,7 @@ export async function askPresenterAI(
       if (text) return { reply: text, source: 'gemini' };
     }
   } catch {
-    // Graceful uninterrupted fallback to local projects.json knowledge engine
+    // Graceful uninterrupted fallback to single-source PROJECTS knowledge engine
   }
 
   return {

@@ -6,6 +6,7 @@ import { toPersianDigits } from '../museum/iranAtmosphere';
 interface PhotoBoothModalProps {
   onClose: () => void;
   onCaptureBackdrop: () => string | null;
+  onCapturePresenterPortrait: (roomId: string, poseId: string) => string | null;
 }
 
 interface MemoryNote {
@@ -70,12 +71,14 @@ function loadMemoryNotes(): MemoryNote[] {
 export const PhotoBoothModal: React.FC<PhotoBoothModalProps> = ({
   onClose,
   onCaptureBackdrop,
+  onCapturePresenterPortrait,
 }) => {
   const [activeTab, setActiveTab] = useState<'photo' | 'wall'>('photo');
   const [visitorName, setVisitorName] = useState('');
   const [selectedRoomId, setSelectedRoomId] = useState(MUSEUM_DATA.rooms[0].id);
   const [selectedPoseId, setSelectedPoseId] = useState<string>(POSES[0].id);
   const [backdropDataUrl, setBackdropDataUrl] = useState<string | null>(null);
+  const [presenterPortraitUrl, setPresenterPortraitUrl] = useState<string | null>(null);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
 
   // Digital Memory Wall state
@@ -93,11 +96,19 @@ export const PhotoBoothModal: React.FC<PhotoBoothModalProps> = ({
   const refreshBackdrop = useCallback(() => {
     const snap = onCaptureBackdrop();
     if (snap) setBackdropDataUrl(snap);
+    const portrait = onCapturePresenterPortrait(selectedRoomId, selectedPoseId);
+    if (portrait) setPresenterPortraitUrl(portrait);
+  }, [onCaptureBackdrop, onCapturePresenterPortrait, selectedPoseId, selectedRoomId]);
+
+  useEffect(() => {
+    const snap = onCaptureBackdrop();
+    if (snap) setBackdropDataUrl(snap);
   }, [onCaptureBackdrop]);
 
   useEffect(() => {
-    refreshBackdrop();
-  }, [refreshBackdrop]);
+    const portrait = onCapturePresenterPortrait(selectedRoomId, selectedPoseId);
+    setPresenterPortraitUrl(portrait);
+  }, [onCapturePresenterPortrait, selectedRoomId, selectedPoseId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -108,7 +119,7 @@ export const PhotoBoothModal: React.FC<PhotoBoothModalProps> = ({
   }, [onClose]);
 
   const drawSouvenirCard = useCallback(
-    (bgImg: HTMLImageElement | null) => {
+    (bgImg: HTMLImageElement | null, portraitImg: HTMLImageElement | null) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -136,8 +147,8 @@ export const PhotoBoothModal: React.FC<PhotoBoothModalProps> = ({
       // Soft dark vignette for readable typography
       const vignette = ctx.createLinearGradient(0, 0, 0, H);
       vignette.addColorStop(0, 'rgba(20, 16, 13, 0.72)');
-      vignette.addColorStop(0.45, 'rgba(20, 16, 13, 0.28)');
-      vignette.addColorStop(1, 'rgba(18, 14, 12, 0.9)');
+      vignette.addColorStop(0.45, 'rgba(20, 16, 13, 0.24)');
+      vignette.addColorStop(1, 'rgba(18, 14, 12, 0.88)');
       ctx.fillStyle = vignette;
       ctx.fillRect(0, 0, W, H);
 
@@ -161,72 +172,79 @@ export const PhotoBoothModal: React.FC<PhotoBoothModalProps> = ({
       ctx.font = '600 20px Vazirmatn, Tahoma, sans-serif';
       ctx.fillText(`${selectedRoom.title} • ${selectedPose.label}`, W / 2, 138);
 
-      // 4. Stylized Presenter Portrait Emblem (Right side) & Visitor Card (Left side)
+      // 4. Real 3D VRM Presenter Portrait Arch (Right side)
       const px = W - 265;
-      const py = 395;
+      const py = 410;
 
-      // Glowing aura behind presenter emblem
-      const aura = ctx.createRadialGradient(px, py, 20, px, py, 165);
-      aura.addColorStop(0, `${selectedRoom.accentHex}88`);
+      // Glowing aura behind presenter
+      const aura = ctx.createRadialGradient(px, py - 10, 24, px, py - 10, 215);
+      aura.addColorStop(0, `${selectedRoom.accentHex}75`);
       aura.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(px, py, 165, 0, Math.PI * 2);
+      ctx.arc(px, py - 10, 215, 0, Math.PI * 2);
       ctx.fill();
 
-      // Presenter arch frame
-      ctx.fillStyle = 'rgba(23, 20, 18, 0.86)';
+      // Presenter arch card backdrop
+      ctx.fillStyle = 'rgba(24, 20, 18, 0.78)';
       ctx.strokeStyle = selectedRoom.accentHex;
       ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.roundRect(px - 140, py - 185, 280, 355, 140);
+      ctx.roundRect(px - 170, py - 215, 340, 415, 165);
       ctx.fill();
       ctx.stroke();
 
-      // Stylized presenter avatar figure inside arch
-      ctx.fillStyle = '#f5eee6';
-      ctx.beginPath();
-      ctx.arc(px, py - 70, 44, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#2d2420';
-      ctx.beginPath();
-      ctx.arc(px, py - 84, 45, Math.PI, Math.PI * 2);
-      ctx.fill();
-      // Shoulders / coat
-      ctx.fillStyle = '#f4f0ea';
-      ctx.beginPath();
-      ctx.roundRect(px - 68, py - 14, 136, 128, 36);
-      ctx.fill();
-      ctx.fillStyle = selectedRoom.accentHex;
-      ctx.fillRect(px - 12, py - 8, 24, 118);
+      // Draw actual live-captured 3D VRM model inside the arch!
+      if (portraitImg) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(px - 164, py - 209, 328, 403, 159);
+        ctx.clip();
 
-      // Pose badge ribbon
+        const targetW = 320;
+        const targetH = 380;
+        const pScale = Math.min(targetW / portraitImg.width, targetH / portraitImg.height) * 0.98;
+        const pw = portraitImg.width * pScale;
+        const ph = portraitImg.height * pScale;
+        ctx.drawImage(portraitImg, px - pw / 2, py - ph / 2 - 20, pw, ph);
+        ctx.restore();
+      }
+
+      // Name ribbon along bottom of presenter arch
+      ctx.fillStyle = 'rgba(18, 15, 13, 0.9)';
+      ctx.strokeStyle = `${selectedRoom.accentHex}aa`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(px - 140, py + 152, 280, 44, 14);
+      ctx.fill();
+      ctx.stroke();
+
       ctx.fillStyle = '#fef3c7';
       ctx.font = '700 22px Vazirmatn, Tahoma, sans-serif';
-      ctx.fillText(selectedRoom.presenterName, px, py + 148);
+      ctx.fillText(selectedRoom.presenterName, px, py + 182);
 
       // Visitor commemorative plaque (Left/Center)
       ctx.fillStyle = 'rgba(23, 20, 18, 0.84)';
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.roundRect(84, 240, 620, 310, 28);
+      ctx.roundRect(78, 226, 610, 315, 28);
       ctx.fill();
       ctx.stroke();
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#fbbf24';
       ctx.font = '600 22px Vazirmatn, Tahoma, sans-serif';
-      ctx.fillText('بازدیدکننده گرامی:', 664, 304);
+      ctx.fillText('بازدیدکننده گرامی:', 648, 290);
 
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 40px Vazirmatn, Tahoma, sans-serif';
-      ctx.fillText(visitorName.trim() || 'مهمان افتخاری نمایشگاه', 664, 368);
+      ctx.fillText(visitorName.trim() || 'مهمان افتخاری نمایشگاه', 648, 354);
 
       ctx.fillStyle = '#e7e5e4';
       ctx.font = '500 22px Vazirmatn, Tahoma, sans-serif';
-      ctx.fillText(selectedPose.tagline, 664, 426);
-      ctx.fillText(`همراهی اختصاصی در ${selectedRoom.title}`, 664, 466);
+      ctx.fillText(selectedPose.tagline, 648, 412);
+      ctx.fillText(`همراهی اختصاصی در ${selectedRoom.title}`, 648, 452);
 
       const now = new Date();
       const dateStr = toPersianDigits(
@@ -238,7 +256,7 @@ export const PhotoBoothModal: React.FC<PhotoBoothModalProps> = ({
       );
       ctx.fillStyle = '#a8a29e';
       ctx.font = '500 19px Vazirmatn, Tahoma, sans-serif';
-      ctx.fillText(`تاریخ ثبت یادگاری: ${dateStr}`, 664, 518);
+      ctx.fillText(`تاریخ ثبت یادگاری: ${dateStr}`, 648, 504);
 
       // 5. Official Circular Exhibition Seal (Bottom-Left)
       const sx = 185;
@@ -277,15 +295,29 @@ export const PhotoBoothModal: React.FC<PhotoBoothModalProps> = ({
 
   useEffect(() => {
     if (activeTab !== 'photo') return;
-    if (backdropDataUrl) {
-      const img = new Image();
-      img.onload = () => drawSouvenirCard(img);
-      img.onerror = () => drawSouvenirCard(null);
-      img.src = backdropDataUrl;
-    } else {
-      drawSouvenirCard(null);
-    }
-  }, [activeTab, backdropDataUrl, drawSouvenirCard]);
+    let cancelled = false;
+
+    const loadImg = (src: string | null): Promise<HTMLImageElement | null> =>
+      new Promise((resolve) => {
+        if (!src) return resolve(null);
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = src;
+      });
+
+    void Promise.all([loadImg(backdropDataUrl), loadImg(presenterPortraitUrl)]).then(
+      ([bgImg, portraitImg]) => {
+        if (!cancelled) {
+          drawSouvenirCard(bgImg, portraitImg);
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, backdropDataUrl, presenterPortraitUrl, drawSouvenirCard]);
 
   const handleDownloadPng = () => {
     const canvas = canvasRef.current;

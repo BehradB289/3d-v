@@ -248,8 +248,8 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
           </div>
         </div>
 
-        {/* Quick Project Prompts */}
-        <div className="flex flex-wrap gap-1.5 border-b border-stone-800/90 bg-stone-950/40 px-4 py-2.5">
+        {/* Quick Project Prompts (Scrollable for large halls like Science & Research) */}
+        <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto border-b border-stone-800/90 bg-stone-950/40 px-4 py-2.5">
           <button
             type="button"
             onClick={() => void sendMessage('لیست همه پروژه‌های این تالار را معرفی کن')}

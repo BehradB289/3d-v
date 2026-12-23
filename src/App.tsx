@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MuseumHUD } from './components/MuseumHUD';
 import { PhotoBoothModal } from './components/PhotoBoothModal';
 import { PresenterChatModal } from './components/PresenterChatModal';
+import { ProjectDetailModal } from './components/ProjectDetailModal';
 import { QuizBoothModal } from './components/QuizBoothModal';
+import { PROJECTS } from './data/projects';
 import { MUSEUM_DATA } from './museum/constants';
 import {
   InteractionTarget,
@@ -11,13 +13,11 @@ import {
   MuseumHudState,
   ViewMode,
 } from './museum/MuseumEngine';
-import {
-  ExhibitionProjectsDatabase,
-  loadProjectsDatabase,
-} from './services/presenterAI';
+import { EXHIBITION_PROJECTS_DB } from './services/presenterAI';
 
 type ActiveModal =
   | { type: 'presenter'; roomId: string }
+  | { type: 'project'; projectId: string }
   | { type: 'photo-booth' }
   | { type: 'quiz-booth' }
   | null;
@@ -32,7 +32,7 @@ const INITIAL_HUD_STATE: MuseumHudState = {
   activeSubtitle: MUSEUM_DATA.entrance.school,
   activeAccentHex: MUSEUM_DATA.entrance.accentHex,
   activeWingId: null,
-  activeWingSegments: 0,
+  activeWingProjectCount: 0,
   activeWingLengthMeters: 0,
   benchActionLabel: null,
   nearbyInteraction: null,
@@ -59,17 +59,17 @@ export default function App() {
   const engineRef = useRef<MuseumEngine | null>(null);
   const [hudState, setHudState] = useState<MuseumHudState>(INITIAL_HUD_STATE);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
-  const [projectsDb, setProjectsDb] = useState<ExhibitionProjectsDatabase | null>(null);
 
-  useEffect(() => {
-    void loadProjectsDatabase().then((db) => {
-      setProjectsDb(db);
-    });
-  }, []);
+  const projectsById = useMemo(
+    () => new Map(PROJECTS.map((project) => [project.id, project])),
+    []
+  );
 
   const handleInteractionTrigger = useCallback((target: InteractionTarget) => {
     if (target.type === 'presenter') {
       setActiveModal({ type: 'presenter', roomId: target.id });
+    } else if (target.type === 'project') {
+      setActiveModal({ type: 'project', projectId: target.id });
     } else if (target.type === 'photo-booth') {
       setActiveModal({ type: 'photo-booth' });
     } else if (target.type === 'quiz-booth') {
@@ -116,10 +116,6 @@ export default function App() {
     engineRef.current?.setPerformanceMode(!hudState.performanceMode);
   }, [hudState.performanceMode]);
 
-  const handleExtendWing = useCallback(() => {
-    engineRef.current?.extendActiveWing();
-  }, []);
-
   const handleBenchAction = useCallback(() => {
     engineRef.current?.toggleBenchAction();
   }, []);
@@ -130,6 +126,10 @@ export default function App() {
 
   const handleTouchMove = useCallback((dir: MoveDirection, active: boolean) => {
     engineRef.current?.setTouchMove(dir, active);
+  }, []);
+
+  const handleJoystickMove = useCallback((x: number, y: number) => {
+    engineRef.current?.setJoystickInput(x, y);
   }, []);
 
   const handlePresenterSpeak = useCallback((roomId: string, durationSec: number) => {
@@ -143,6 +143,13 @@ export default function App() {
   const handleCaptureBackdrop = useCallback(() => {
     return engineRef.current?.captureViewportSnapshot() ?? null;
   }, []);
+
+  const handleCapturePresenterPortrait = useCallback((roomId: string, poseId: string) => {
+    return engineRef.current?.capturePresenterPortrait(roomId, poseId) ?? null;
+  }, []);
+
+  const activeProject =
+    activeModal?.type === 'project' ? projectsById.get(activeModal.projectId) ?? null : null;
 
   return (
     <main
@@ -165,19 +172,26 @@ export default function App() {
         onTeleport={handleTeleport}
         onToggleMode={handleToggleMode}
         onTogglePerformance={handleTogglePerformance}
-        onExtendWing={handleExtendWing}
         onBenchAction={handleBenchAction}
         onInteractAction={handleInteractAction}
         onTouchMove={handleTouchMove}
+        onJoystickMove={handleJoystickMove}
       />
 
       {/* Interactive Modals */}
-      {activeModal?.type === 'presenter' && projectsDb && (
+      {activeModal?.type === 'presenter' && (
         <PresenterChatModal
           roomId={activeModal.roomId}
-          projectsDb={projectsDb}
+          projectsDb={EXHIBITION_PROJECTS_DB}
           onClose={() => setActiveModal(null)}
           onPresenterSpeak={handlePresenterSpeak}
+        />
+      )}
+
+      {activeProject && (
+        <ProjectDetailModal
+          project={activeProject}
+          onClose={() => setActiveModal(null)}
         />
       )}
 
@@ -185,6 +199,7 @@ export default function App() {
         <PhotoBoothModal
           onClose={() => setActiveModal(null)}
           onCaptureBackdrop={handleCaptureBackdrop}
+          onCapturePresenterPortrait={handleCapturePresenterPortrait}
         />
       )}
 

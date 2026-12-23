@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d2621"/>
+      <stop offset="55%" stop-color="#133830"/>
+      <stop offset="100%" stop-color="#162d2a"/>
+    </linearGradient>
+    <radialGradient id="glow2" cx="0.5" cy="0.42" r="0.5">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="640" fill="url(#bg2)"/>
+  <rect width="960" height="640" fill="url(#glow2)"/>
+  <!-- Stylized DNA Helix & Lab Flasks -->
+  <g transform="translate(480 285)" fill="none" stroke-linecap="round">
+    <path d="M-210 -85 C-110 -85, -110 85, -10 85 C90 85, 90 -85, 190 -85" stroke="#34d399" stroke-width="8"/>
+    <path d="M-210 85 C-110 85, -110 -85, -10 -85 C90 -85, 90 85, 190 85" stroke="#fbbf24" stroke-width="8"/>
+    <line x1="-160" y1="-62" x2="-160" y2="62" stroke="#a7f3d0" stroke-width="4" stroke-opacity="0.7"/>
+    <line x1="-60" y1="-62" x2="-60" y2="62" stroke="#a7f3d0" stroke-width="4" stroke-opacity="0.7"/>
+    <line x1="40" y1="-62" x2="40" y2="62" stroke="#a7f3d0" stroke-width="4" stroke-opacity="0.7"/>
+    <line x1="140" y1="-62" x2="140" y2="62" stroke="#a7f3d0" stroke-width="4" stroke-opacity="0.7"/>
+    <circle cx="-110" cy="0" r="14" fill="#10b981"/>
+    <circle cx="90" cy="0" r="14" fill="#f59e0b"/>
+  </g>
+  <rect x="44" y="44" width="872" height="552" fill="none" stroke="#34d399" stroke-opacity="0.45" stroke-width="3" rx="18"/>
+
+</svg>

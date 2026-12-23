@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640">
+  <defs>
+    <linearGradient id="bg5" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22192b"/>
+      <stop offset="55%" stop-color="#302138"/>
+      <stop offset="100%" stop-color="#3c261d"/>
+    </linearGradient>
+    <radialGradient id="glow5" cx="0.5" cy="0.4" r="0.55">
+      <stop offset="0%" stop-color="#c084fc" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="640" fill="url(#bg5)"/>
+  <rect width="960" height="640" fill="url(#glow5)"/>
+  <!-- Stylized Shiraz Medical Sciences Dome & Autumn Leaves -->
+  <g transform="translate(480 315)" fill="none" stroke-linecap="round">
+    <path d="M-190 70 H190" stroke="#d4a438" stroke-width="6"/>
+    <path d="M-125 70 C-125 -55, 125 -55, 125 70" stroke="#faf7f2" stroke-width="7"/>
+    <path d="M-70 70 C-70 -20, 70 -20, 70 70" stroke="#c084fc" stroke-width="5"/>
+    <line x1="0" y1="-58" x2="0" y2="-115" stroke="#fbbf24" stroke-width="6"/>
+    <circle cx="0" cy="-126" r="14" fill="#f59e0b"/>
+    <ellipse cx="-165" cy="-55" rx="22" ry="11" transform="rotate(-25 -165 -55)" fill="#d97706" fill-opacity="0.85"/>
+    <ellipse cx="165" cy="-40" rx="20" ry="10" transform="rotate(28 165 -40)" fill="#ea580c" fill-opacity="0.85"/>
+  </g>
+  <rect x="44" y="44" width="872" height="552" fill="none" stroke="#c084fc" stroke-opacity="0.45" stroke-width="3" rx="18"/>
+
+</svg>

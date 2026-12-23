@@ -359,99 +359,235 @@ export function buildHeroSculpture(
   const g = new THREE.Group();
   const matAccent = new THREE.MeshStandardMaterial({
     color: accentNum,
-    metalness: 0.5,
-    roughness: 0.26,
+    metalness: 0.48,
+    roughness: 0.24,
     emissive: accentNum,
-    emissiveIntensity: 0.22,
+    emissiveIntensity: 0.28,
   });
-  const matGold = new THREE.MeshStandardMaterial({ color: 0xd4a438, metalness: 0.82, roughness: 0.22 });
-  const matWhite = new THREE.MeshStandardMaterial({ color: 0xf6f3ee, metalness: 0.2, roughness: 0.28 });
-  const matSteel = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.74, roughness: 0.28 });
+  const matGold = new THREE.MeshStandardMaterial({
+    color: 0xd4a438,
+    metalness: 0.84,
+    roughness: 0.2,
+  });
+  const matWhite = new THREE.MeshStandardMaterial({
+    color: 0xf6f3ee,
+    metalness: 0.16,
+    roughness: 0.26,
+  });
+  const matSteel = new THREE.MeshStandardMaterial({
+    color: 0x3b4759,
+    metalness: 0.78,
+    roughness: 0.26,
+  });
+  const matGlass = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    transparent: true,
+    opacity: 0.24,
+    roughness: 0.08,
+    metalness: 0.12,
+    depthWrite: false,
+  });
 
   if (type === 'medicalBio') {
+    // Pearl & Emerald Bio-Gallery: Twin DNA Helix + Translucent Bio-Chamber + Floating Emerald Medical Cross Crown
+    const helixGroup = new THREE.Group();
+    const emeraldGlow = new THREE.MeshStandardMaterial({
+      color: 0x34d399,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.36,
+      roughness: 0.22,
+      metalness: 0.35,
+    });
+
     for (let i = 0; i < 16; i++) {
-      const y = 0.22 + i * 0.17;
-      const a = i * 0.52;
-      const r = 0.6;
-      const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), matAccent);
+      const y = 0.24 + i * 0.16;
+      const a = i * 0.54;
+      const r = 0.54;
+      const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 14), matAccent);
       s1.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), matGold);
+      const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 14), matGold);
       s2.position.set(-Math.cos(a) * r, y, -Math.sin(a) * r);
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, r * 2, 8), matWhite);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, r * 2, 8), matWhite);
       bar.position.set(0, y, 0);
       bar.rotation.z = Math.PI / 2;
       bar.rotation.y = -a;
-      g.add(s1, s2, bar);
+      helixGroup.add(s1, s2, bar);
     }
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.035, 12, 48), matAccent);
-    halo.rotation.x = Math.PI / 2;
-    halo.position.y = 1.5;
-    g.add(halo);
+
+    // Translucent specimen halo rings & orbiting bio-cells
+    const bioHaloLow = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.03, 12, 48), matGold);
+    bioHaloLow.rotation.x = Math.PI / 2;
+    bioHaloLow.position.y = 0.72;
+    const bioHaloHigh = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.03, 12, 48), emeraldGlow);
+    bioHaloHigh.rotation.x = Math.PI / 2;
+    bioHaloHigh.position.y = 2.38;
+
+    const bioChamber = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 2.25, 24, 1, true), matGlass);
+    bioChamber.position.y = 1.54;
+
+    // Floating 3D Medical Emblem Cross at apex
+    const crossGroup = new THREE.Group();
+    crossGroup.position.y = 3.12;
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.14), emeraldGlow);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.16, 0.14), emeraldGlow);
+    const crossHalo = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.024, 10, 32), matGold);
+    crossGroup.add(crossV, crossH, crossHalo);
+
+    g.add(helixGroup, bioHaloLow, bioHaloHigh, bioChamber, crossGroup);
+    animatedObjects.push({ obj: helixGroup, type: 'spinY', speed: 0.42 });
+    animatedObjects.push({ obj: crossGroup, type: 'spinY', speed: -0.65 });
   } else if (type === 'ai') {
-    const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), matAccent);
-    innerCore.position.y = 1.55;
-    const cortex = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.88, 1),
-      new THREE.MeshStandardMaterial({
-        color: accentNum,
-        wireframe: true,
-        emissive: accentNum,
-        emissiveIntensity: 0.45,
-      })
-    );
-    cortex.position.y = 1.55;
-    const orbit1 = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.035, 12, 48), matWhite);
-    orbit1.position.y = 1.55;
-    orbit1.rotation.x = Math.PI / 3;
-    const orbit2 = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.035, 12, 48), matAccent);
-    orbit2.position.y = 1.55;
-    orbit2.rotation.y = Math.PI / 3;
-    g.add(innerCore, cortex, orbit1, orbit2);
-    animatedObjects.push({ obj: cortex, type: 'spin', speedX: 0.3, speedY: 0.48 });
-    animatedObjects.push({ obj: orbit1, type: 'spin', speedX: -0.35, speedY: 0.25 });
-  } else if (type === 'coding') {
-    const outerCube = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 1.35, 1.35),
-      new THREE.MeshStandardMaterial({
-        color: accentNum,
-        wireframe: true,
-        emissive: accentNum,
-        emissiveIntensity: 0.45,
-      })
-    );
-    outerCube.position.y = 1.55;
-    const midCube = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.84), matSteel);
-    midCube.position.y = 1.55;
-    midCube.rotation.set(0.6, 0.7, 0.3);
-    const innerCube = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), matAccent);
-    innerCube.position.y = 1.55;
-    g.add(outerCube, midCube, innerCube);
-    [
-      [-0.9, 0.85, 0],
-      [0.9, 2.25, 0],
-      [0, 1.55, 0.95],
-      [0, 1.55, -0.95],
-    ].forEach(([nx, ny, nz]) => {
-      const node = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), matWhite);
-      node.position.set(nx, ny, nz);
-      g.add(node);
+    // AI Future Cyan Pavilion: Floating Quantum Neural Cortex + 6 Synaptic Satellites + Telemetry Gimbals
+    const cyanCoreMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 0.55,
+      roughness: 0.16,
+      metalness: 0.45,
     });
-    animatedObjects.push({ obj: outerCube, type: 'spin', speedX: 0.22, speedY: 0.4 });
-    animatedObjects.push({ obj: midCube, type: 'spin', speedX: -0.4, speedY: -0.3 });
+    const latticeMat = new THREE.MeshStandardMaterial({
+      color: accentNum,
+      wireframe: true,
+      emissive: accentNum,
+      emissiveIntensity: 0.5,
+    });
+
+    const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), cyanCoreMat);
+    innerCore.position.y = 1.68;
+    const cortex = new THREE.Mesh(new THREE.IcosahedronGeometry(0.82, 1), latticeMat);
+    cortex.position.y = 1.68;
+
+    const synapseGroup = new THREE.Group();
+    synapseGroup.position.y = 1.68;
+    const dirs: Array<[number, number, number]> = [
+      [1.18, 0.32, 0],
+      [-1.18, -0.32, 0],
+      [0, 0.35, 1.18],
+      [0, -0.35, -1.18],
+      [0.72, 0.92, 0.65],
+      [-0.72, -0.88, -0.65],
+    ];
+    dirs.forEach(([nx, ny, nz], idx) => {
+      const node = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        idx % 2 === 0 ? cyanCoreMat : matWhite
+      );
+      node.position.set(nx, ny, nz);
+      const len = Math.hypot(nx, ny, nz);
+      const link = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, len, 6), matSteel);
+      link.position.set(nx / 2, ny / 2, nz / 2);
+      link.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(nx, ny, nz).normalize()
+      );
+      synapseGroup.add(node, link);
+    });
+
+    const orbit1 = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.032, 12, 48), matWhite);
+    orbit1.position.y = 1.68;
+    orbit1.rotation.set(Math.PI / 3, 0.2, 0);
+    const orbit2 = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.028, 12, 48), cyanCoreMat);
+    orbit2.position.y = 1.68;
+    orbit2.rotation.set(-Math.PI / 4, Math.PI / 3, 0);
+
+    g.add(innerCore, cortex, synapseGroup, orbit1, orbit2);
+    animatedObjects.push({ obj: cortex, type: 'spin', speedX: 0.25, speedY: 0.48 });
+    animatedObjects.push({ obj: synapseGroup, type: 'spinY', speed: -0.34 });
+    animatedObjects.push({ obj: orbit1, type: 'spin', speedX: -0.32, speedY: 0.22 });
+    animatedObjects.push({ obj: orbit2, type: 'spin', speedX: 0.28, speedY: -0.35 });
+  } else if (type === 'coding') {
+    // Coding Minimalist Graphite Gallery: Floating 3D `< / >` Code Syntax Monolith + Orbiting Binary Voxels
+    const indigoGlow = new THREE.MeshStandardMaterial({
+      color: 0x818cf8,
+      emissive: accentNum,
+      emissiveIntensity: 0.52,
+      roughness: 0.2,
+      metalness: 0.5,
+    });
+    const syntaxGroup = new THREE.Group();
+    syntaxGroup.position.y = 1.68;
+
+    // Left `<` bracket (two beveled metallic-indigo arms)
+    const armGeo = new THREE.BoxGeometry(0.68, 0.13, 0.16);
+    const leftTop = new THREE.Mesh(armGeo, indigoGlow);
+    leftTop.position.set(-0.96, 0.24, 0);
+    leftTop.rotation.z = 0.62;
+    const leftBot = new THREE.Mesh(armGeo, indigoGlow);
+    leftBot.position.set(-0.96, -0.24, 0);
+    leftBot.rotation.z = -0.62;
+
+    // Right `>` bracket
+    const rightTop = new THREE.Mesh(armGeo, indigoGlow);
+    rightTop.position.set(0.96, 0.24, 0);
+    rightTop.rotation.z = -0.62;
+    const rightBot = new THREE.Mesh(armGeo, indigoGlow);
+    rightBot.position.set(0.96, -0.24, 0);
+    rightBot.rotation.z = 0.62;
+
+    // Center `/` slash prism
+    const slash = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.32, 0.14), matGold);
+    slash.rotation.z = -0.34;
+
+    // Rotating central logic cube cage
+    const logicCage = new THREE.Mesh(
+      new THREE.BoxGeometry(0.76, 0.76, 0.76),
+      new THREE.MeshStandardMaterial({
+        color: accentNum,
+        wireframe: true,
+        emissive: accentNum,
+        emissiveIntensity: 0.45,
+      })
+    );
+    const logicCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), matWhite);
+
+    syntaxGroup.add(leftTop, leftBot, rightTop, rightBot, slash, logicCage, logicCore);
+
+    // Floating binary data voxels orbiting in a sleek ring
+    const voxelOrbit = new THREE.Group();
+    voxelOrbit.position.y = 1.68;
+    const hexFrame = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.026, 8, 6), matSteel);
+    hexFrame.rotation.x = Math.PI / 2;
+    voxelOrbit.add(hexFrame);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const voxel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.16, 0.16),
+        i % 2 === 0 ? indigoGlow : matWhite
+      );
+      voxel.position.set(Math.cos(a) * 1.32, Math.sin(a * 2) * 0.26, Math.sin(a) * 1.32);
+      voxel.rotation.set(a, a * 0.5, 0);
+      voxelOrbit.add(voxel);
+    }
+
+    g.add(syntaxGroup, voxelOrbit);
+    animatedObjects.push({ obj: logicCage, type: 'spin', speedX: 0.45, speedY: 0.55 });
+    animatedObjects.push({ obj: voxelOrbit, type: 'spinY', speed: -0.42 });
   } else if (type === 'engineering') {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 2.4, 14), matSteel);
-    shaft.position.y = 1.25;
-    g.add(shaft);
-    [0.65, 1.35, 2.05].forEach((gy, idx) => {
-      const rad = [0.92, 0.68, 0.48][idx];
+    // Industrial Engineering Design Hall: Heavy Steel Drive Shaft + 3 Meshing Spur Gears + Dual Robotic Gimbal Crown
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 2.5, 16), matSteel);
+    shaft.position.y = 1.3;
+    const baseFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.66, 0.16, 16), matSteel);
+    baseFlange.position.y = 0.08;
+    g.add(shaft, baseFlange);
+
+    [0.64, 1.34, 2.02].forEach((gy, idx) => {
+      const rad = [0.94, 0.7, 0.48][idx];
       const gearGroup = new THREE.Group();
       gearGroup.position.y = gy;
       const wheel = new THREE.Mesh(
-        new THREE.TorusGeometry(rad, 0.08, 12, 32),
+        new THREE.TorusGeometry(rad, 0.082, 12, 32),
         idx === 1 ? matAccent : matGold
       );
       wheel.rotation.x = Math.PI / 2;
       gearGroup.add(wheel);
+
+      // Inner structural spokes
+      for (let sp = 0; sp < 4; sp++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(rad * 1.88, 0.06, 0.08), matSteel);
+        spoke.rotation.y = (sp * Math.PI) / 4;
+        gearGroup.add(spoke);
+      }
+
       const teethCount = 12 - idx * 2;
       for (let t = 0; t < teethCount; t++) {
         const ta = (t / teethCount) * Math.PI * 2;
@@ -459,55 +595,131 @@ export function buildHeroSculpture(
           new THREE.BoxGeometry(0.14, 0.14, 0.22),
           idx === 1 ? matWhite : matSteel
         );
-        tooth.position.set(Math.cos(ta) * (rad + 0.08), 0, Math.sin(ta) * (rad + 0.08));
+        tooth.position.set(Math.cos(ta) * (rad + 0.085), 0, Math.sin(ta) * (rad + 0.085));
         tooth.rotation.y = -ta;
         gearGroup.add(tooth);
       }
       g.add(gearGroup);
-      animatedObjects.push({ obj: gearGroup, type: 'spinY', speed: idx % 2 === 0 ? 0.55 : -0.75 });
+      animatedObjects.push({ obj: gearGroup, type: 'spinY', speed: idx % 2 === 0 ? 0.55 : -0.78 });
     });
+
+    // Overhead robotic gyroscope stabilizer crown
+    const gimbalOuter = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.036, 12, 36), matAccent);
+    gimbalOuter.position.y = 2.86;
+    const gimbalCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), matGold);
+    gimbalCore.position.y = 2.86;
+    g.add(gimbalOuter, gimbalCore);
+    animatedObjects.push({ obj: gimbalOuter, type: 'spin', speedX: 0.48, speedY: 0.32 });
   } else if (type === 'research') {
-    const nucleus = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 1), matAccent);
-    nucleus.position.y = 1.55;
-    g.add(nucleus);
+    // Science & Astronomy Pavilion: Shiraz Brass Celestial Armillary Sphere + Multi-Planet Atomic Orrery
+    const armillaryBase = new THREE.Group();
+    armillaryBase.position.y = 1.66;
+
+    // Precision satin-brass meridian & horizon armillary arcs
+    const meridianA = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.036, 12, 48), matGold);
+    const meridianB = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.032, 12, 48), matGold);
+    meridianB.rotation.y = Math.PI / 2;
+    const eclipticBand = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.045, 10, 48), matAccent);
+    eclipticBand.rotation.set(Math.PI / 2 - 0.38, 0, 0.22);
+    armillaryBase.add(meridianA, meridianB, eclipticBand);
+
+    // Luminous amethyst-solar core
+    const nucleus = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 1), matAccent);
+    nucleus.position.y = 1.66;
+    g.add(armillaryBase, nucleus);
+
+    // 3 tilted orbital rings with distinct celestial / subatomic bodies (one ringed Saturn!)
     [
-      { r: 0.82, rotX: 0.9, rotZ: 0.2, speed: 1.0, color: 0x38bdf8 },
-      { r: 1.12, rotX: -0.8, rotZ: 0.7, speed: -0.75, color: 0xd97706 },
-      { r: 1.38, rotX: 0.35, rotZ: -0.9, speed: 0.55, color: 0xe11d48 },
+      { r: 0.74, rotX: 0.85, rotZ: 0.25, speed: 1.05, color: 0x38bdf8, ringed: false },
+      { r: 1.04, rotX: -0.72, rotZ: 0.65, speed: -0.72, color: 0xf59e0b, ringed: true },
+      { r: 1.24, rotX: 0.35, rotZ: -0.82, speed: 0.54, color: 0xe11d48, ringed: false },
     ].forEach((o) => {
       const ringPivot = new THREE.Group();
-      ringPivot.position.y = 1.55;
+      ringPivot.position.y = 1.66;
       ringPivot.rotation.set(o.rotX, 0, o.rotZ);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(o.r, 0.025, 10, 48), matGold);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(o.r, 0.02, 10, 48), matGold);
       ring.rotation.x = Math.PI / 2;
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.13, 16, 16),
-        new THREE.MeshStandardMaterial({
-          color: o.color,
-          emissive: o.color,
-          emissiveIntensity: 0.28,
-          roughness: 0.28,
-        })
-      );
+      const orbMat = new THREE.MeshStandardMaterial({
+        color: o.color,
+        emissive: o.color,
+        emissiveIntensity: 0.32,
+        roughness: 0.25,
+      });
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 16), orbMat);
       orb.position.x = o.r;
       ringPivot.add(ring, orb);
+
+      if (o.ringed) {
+        const saturnRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.022, 8, 24), matWhite);
+        saturnRing.position.copy(orb.position);
+        saturnRing.rotation.set(1.15, 0.3, 0);
+        ringPivot.add(saturnRing);
+      }
+
       g.add(ringPivot);
       animatedObjects.push({ obj: ringPivot, type: 'spinY', speed: o.speed });
     });
+
+    animatedObjects.push({ obj: armillaryBase, type: 'spinY', speed: -0.18 });
   } else if (type === 'artDesign') {
-    const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.055, 16, 48), matGold);
-    const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.05, 16, 48), matAccent);
-    const r3 = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.045, 16, 48), matWhite);
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), matAccent);
-    r1.position.y = r2.position.y = r3.position.y = core.position.y = 1.52;
-    r2.rotation.x = Math.PI / 3;
-    r3.rotation.y = Math.PI / 4;
-    g.add(r1, r2, r3, core);
-    animatedObjects.push({ obj: r1, type: 'spin', speedX: 0.3, speedY: 0.5 });
-    animatedObjects.push({ obj: r2, type: 'spin', speedX: -0.42, speedY: 0.35 });
-    animatedObjects.push({ obj: r3, type: 'spin', speedX: 0.6, speedY: -0.4 });
+    // Shiraz Modern Art & Design Gallery: Sweeping Sculptural Calligraphy Ribbon + Walnut/Brass Arch + Floating Pigment Palette Spheres
+    const walnutMat = new THREE.MeshStandardMaterial({
+      color: 0x6b442a,
+      roughness: 0.5,
+      metalness: 0.08,
+    });
+    const turquoiseMat = new THREE.MeshStandardMaterial({
+      color: 0x14b8a6,
+      emissive: 0x0d9488,
+      emissiveIntensity: 0.24,
+      roughness: 0.24,
+      metalness: 0.42,
+    });
+
+    // Central sweeping gilded calligraphy torus-knot ribbon
+    const ribbonKnot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.56, 0.115, 72, 12, 2, 3), matAccent);
+    ribbonKnot.position.y = 1.66;
+
+    // Architectural walnut & satin-brass gallery frame rings
+    const walnutFrame = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.068, 14, 48), walnutMat);
+    walnutFrame.position.y = 1.66;
+    walnutFrame.rotation.y = 0.3;
+
+    const brassInnerArch = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.026, 12, 48), matGold);
+    brassInnerArch.position.y = 1.66;
+    brassInnerArch.rotation.set(0.35, -0.45, 0);
+
+    // Floating Shiraz artist pigment droplets orbiting around the sculpture
+    const paletteOrbit = new THREE.Group();
+    paletteOrbit.position.y = 1.66;
+    const pigments = [0x14b8a6, 0xd97706, 0xe11d48, 0x3b82f6, 0xf59e0b];
+    pigments.forEach((hex, idx) => {
+      const a = (idx / pigments.length) * Math.PI * 2;
+      const drop = new THREE.Mesh(
+        new THREE.SphereGeometry(0.115, 16, 16),
+        new THREE.MeshStandardMaterial({
+          color: hex,
+          emissive: hex,
+          emissiveIntensity: 0.24,
+          roughness: 0.2,
+          metalness: 0.25,
+        })
+      );
+      drop.position.set(Math.cos(a) * 0.96, Math.sin(a * 2) * 0.36, Math.sin(a) * 0.96);
+      paletteOrbit.add(drop);
+    });
+
+    // Golden-ratio faceted turquoise & brass gem floating at apex
+    const apexPrism = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), turquoiseMat);
+    apexPrism.position.y = 2.96;
+
+    g.add(ribbonKnot, walnutFrame, brassInnerArch, paletteOrbit, apexPrism);
+    animatedObjects.push({ obj: ribbonKnot, type: 'spin', speedX: 0.22, speedY: 0.45 });
+    animatedObjects.push({ obj: brassInnerArch, type: 'spin', speedX: -0.3, speedY: 0.26 });
+    animatedObjects.push({ obj: paletteOrbit, type: 'spinY', speed: -0.42 });
+    animatedObjects.push({ obj: apexPrism, type: 'spin', speedX: 0.35, speedY: 0.6 });
   }
 
-  animatedObjects.push({ obj: g, type: 'spinY', speed: 0.22 });
+  animatedObjects.push({ obj: g, type: 'spinY', speed: 0.18 });
   return g;
 }

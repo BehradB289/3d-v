@@ -5,6 +5,7 @@ import {
   ProjectItem,
 } from '../types/project';
 import { ProjectBoothSlot, stepProximityActivation } from './hallLayout';
+import { pickShowcaseArchetype } from './showcaseArchetypes';
 
 /**
  * Shared geometry & neutral material pool across all 50 project booths.
@@ -301,70 +302,33 @@ function createProjectSignboardTexture(
   return tex;
 }
 
-type ShowcaseArchetype =
-  | 'ai-core'
-  | 'code-cube'
-  | 'dna-helix'
-  | 'bio-cell'
-  | 'nature-leaf'
-  | 'bird-wing'
-  | 'planet'
-  | 'rocket'
-  | 'atom'
-  | 'chemistry-flask'
-  | 'gears-mech'
-  | 'smart-home'
-  | 'art-sculpture';
-
-function pickShowcaseArchetype(project: ProjectItem): ShowcaseArchetype {
-  const text = `${project.id} ${project.title} ${project.tags.join(' ')}`.toLowerCase();
-
-  // Category-faithful topic matching (avoids Persian substring false positives like ماه/آب/خانه)
-  if (project.category === 'ai') {
-    if (/(شطرنج|بازی|game|chess|کد)/.test(text)) return 'code-cube';
-    return 'ai-core';
+/**
+ * Selects a hall-harmonized structural trim material so every floating 3D model
+ * matches the architectural finishes of its exhibition hall.
+ */
+function getHallHarmonyMat(
+  category: ProjectCategory,
+  pool: BoothAssetPool
+): THREE.MeshStandardMaterial {
+  switch (category) {
+    case 'medical-bio':
+      return pool.whiteCeramicMat;
+    case 'ai':
+      return pool.silverTrimMat;
+    case 'coding':
+      return pool.darkMetalMat;
+    case 'engineering':
+      return pool.slateMetalMat;
+    case 'science-research':
+      return pool.satinBrassMat;
+    case 'art-design':
+      return pool.warmWoodMat;
   }
-
-  if (project.category === 'coding') {
-    if (/(هوش مصنوعی|ai|دستیار|چت)/.test(text)) return 'ai-core';
-    return 'code-cube';
-  }
-
-  if (project.category === 'art-design') {
-    return 'art-sculpture';
-  }
-
-  if (project.category === 'medical-bio') {
-    if (/(پرنده|عقاب|طاووس|قناری|bird|eagle|peacock)/.test(text)) return 'bird-wing';
-    if (/(گیاه|برگ|درخت|پنگولین|طبیعت|اکوسیستم|گل|میوه|باغ)/.test(text)) return 'nature-leaf';
-    if (/(ژنتیک|dna|دی‌ان‌ای|میکروسکوپ|باکتری|مخمر)/.test(text)) return 'dna-helix';
-    if (/(شیمی|آزمایش|محلول|اسید|ویتامین|دارو)/.test(text)) return 'chemistry-flask';
-    return 'bio-cell';
-  }
-
-  if (project.category === 'engineering') {
-    if (/(خانه هوشمند|ساختمان|آسانسور|معماری|هوشمندسازی منزل|smart-home|elevator)/.test(text)) {
-      return 'smart-home';
-    }
-    if (/(موشک|فضاپیما|پرتابگر|rocket)/.test(text)) return 'rocket';
-    return 'gears-mech';
-  }
-
-  // science-research
-  if (/(موشک|فضاپیما|پرتاب|rocket)/.test(text)) return 'rocket';
-  if (/(سیاره|منظومه|نجوم|کهکشان|خورشید|تلسکوپ|planet|orbit|solar|ستاره)/.test(text)) {
-    return 'planet';
-  }
-  if (/(شیمی|آزمایش|آتشفشان|مخمر|اسید|محلول|تصفیه|flask|chem)/.test(text)) {
-    return 'chemistry-flask';
-  }
-  if (/(گیاه|برگ|طبیعت|اکوسیستم|زیست)/.test(text)) return 'nature-leaf';
-  return 'atom';
 }
 
 /**
- * Builds a distinctive, lightweight (4–9 mesh) procedural 3D showcase miniature
- * matching the project's topic and themed in primaryHex + secondaryHex.
+ * Builds a distinctive, lightweight procedural 3D floating showcase miniature
+ * matching BOTH the exact project's topic AND its hall's visual material language.
  */
 function buildProjectShowcaseObject(
   project: ProjectItem,
@@ -374,39 +338,177 @@ function buildProjectShowcaseObject(
 ): THREE.Group {
   const group = new THREE.Group();
   const archetype = pickShowcaseArchetype(project);
+  const hallMat = getHallHarmonyMat(project.category, pool);
 
   if (archetype === 'ai-core') {
     const core = new THREE.Mesh(pool.octa, primaryMat);
-    core.scale.setScalar(0.19);
+    core.scale.setScalar(0.18);
     const r1 = new THREE.Mesh(pool.torusThin, secondaryMat);
     r1.scale.setScalar(0.32);
     r1.rotation.set(0.6, 0.3, 0);
-    const r2 = new THREE.Mesh(pool.torusThin, primaryMat);
+    const r2 = new THREE.Mesh(pool.torusThin, hallMat);
     r2.scale.setScalar(0.26);
     r2.rotation.set(-0.7, 0.9, 0.4);
     group.add(core, r1, r2);
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3;
-      const node = new THREE.Mesh(pool.sphere14, secondaryMat);
-      node.scale.setScalar(0.048);
-      node.position.set(Math.cos(a) * 0.31, Math.sin(a * 2) * 0.09, Math.sin(a) * 0.31);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const node = new THREE.Mesh(pool.octa, i % 2 === 0 ? secondaryMat : hallMat);
+      node.scale.setScalar(0.052);
+      node.position.set(Math.cos(a) * 0.31, Math.sin(a * 2) * 0.1, Math.sin(a) * 0.31);
       group.add(node);
     }
+  } else if (archetype === 'ai-translator-book') {
+    // Floating holographic open book with hovering translation bars
+    const spine = new THREE.Mesh(pool.cyl16, hallMat);
+    spine.scale.set(0.028, 0.34, 0.028);
+    spine.rotation.x = Math.PI / 2;
+    spine.position.y = -0.06;
+    const leftPage = new THREE.Mesh(pool.unitBox, pool.whiteCeramicMat);
+    leftPage.scale.set(0.24, 0.024, 0.32);
+    leftPage.position.set(-0.12, -0.01, 0);
+    leftPage.rotation.z = -0.34;
+    const rightPage = new THREE.Mesh(pool.unitBox, pool.whiteCeramicMat);
+    rightPage.scale.set(0.24, 0.024, 0.32);
+    rightPage.position.set(0.12, -0.01, 0);
+    rightPage.rotation.z = 0.34;
+    const halo = new THREE.Mesh(pool.torusThin, secondaryMat);
+    halo.scale.setScalar(0.26);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.17;
+    group.add(spine, leftPage, rightPage, halo);
+    for (let i = 0; i < 3; i++) {
+      const line = new THREE.Mesh(pool.unitBox, i === 1 ? secondaryMat : primaryMat);
+      line.scale.set(0.22 - i * 0.04, 0.028, 0.028);
+      line.position.set(0, 0.11 + i * 0.065, 0);
+      group.add(line);
+    }
+  } else if (archetype === 'ai-audio-wave') {
+    // Floating studio voice capsule flanked by stepped audio waveform equalizer bars
+    const micBody = new THREE.Mesh(pool.cyl16, hallMat);
+    micBody.scale.set(0.072, 0.24, 0.072);
+    const micCap = new THREE.Mesh(pool.sphere14, primaryMat);
+    micCap.scale.setScalar(0.074);
+    micCap.position.y = 0.12;
+    const ring = new THREE.Mesh(pool.torusThin, secondaryMat);
+    ring.scale.setScalar(0.29);
+    ring.rotation.x = Math.PI / 2.2;
+    group.add(micBody, micCap, ring);
+    const heights = [0.12, 0.24, 0.16, 0.22, 0.11];
+    [-0.26, -0.17, 0.17, 0.26].forEach((bx, idx) => {
+      const bar = new THREE.Mesh(pool.unitBox, idx % 2 === 0 ? primaryMat : secondaryMat);
+      bar.scale.set(0.036, heights[idx], 0.036);
+      bar.position.set(bx, 0.02, 0);
+      group.add(bar);
+    });
+  } else if (archetype === 'ai-brain-scan') {
+    // Dual neural hemispheres inside a glowing MRI/Cognitive scanner ring gantry
+    const hemiL = new THREE.Mesh(pool.icosa, primaryMat);
+    hemiL.scale.set(0.115, 0.145, 0.165);
+    hemiL.position.set(-0.075, 0.02, 0);
+    const hemiR = new THREE.Mesh(pool.icosa, secondaryMat);
+    hemiR.scale.set(0.115, 0.145, 0.165);
+    hemiR.position.set(0.075, 0.02, 0);
+    const gantry = new THREE.Mesh(pool.torusMed, hallMat);
+    gantry.scale.setScalar(0.31);
+    const scanRing = new THREE.Mesh(pool.torusThin, primaryMat);
+    scanRing.scale.setScalar(0.28);
+    scanRing.rotation.x = Math.PI / 2;
+    group.add(hemiL, hemiR, gantry, scanRing);
+  } else if (archetype === 'periodic-crystal') {
+    // Curved floating periodic element tile array + glowing highlight orbital
+    const halo = new THREE.Mesh(pool.torusThin, hallMat);
+    halo.scale.setScalar(0.32);
+    halo.rotation.set(1.15, 0.2, 0);
+    group.add(halo);
+    for (let r = -1; r <= 1; r++) {
+      for (let c = -1; c <= 1; c++) {
+        const isCenter = r === 0 && c === 0;
+        const tile = new THREE.Mesh(
+          pool.unitBox,
+          isCenter ? primaryMat : (r + c) % 2 === 0 ? secondaryMat : hallMat
+        );
+        tile.scale.set(0.1, 0.1, 0.028);
+        tile.position.set(c * 0.13, r * 0.13, Math.abs(c) * -0.025 + (isCenter ? 0.04 : 0));
+        group.add(tile);
+      }
+    }
+  } else if (archetype === 'eye-tracker') {
+    // Optical eye-tracking lens assembly with concentric iris rings & targeting brackets
+    const outerIris = new THREE.Mesh(pool.torusMed, hallMat);
+    outerIris.scale.setScalar(0.28);
+    const midIris = new THREE.Mesh(pool.torusThin, secondaryMat);
+    midIris.scale.setScalar(0.19);
+    const pupil = new THREE.Mesh(pool.sphere14, primaryMat);
+    pupil.scale.set(0.1, 0.1, 0.07);
+    const lensGlass = new THREE.Mesh(pool.sphere14, pool.clearGlassMat);
+    lensGlass.scale.set(0.16, 0.16, 0.06);
+    lensGlass.position.z = 0.03;
+    group.add(outerIris, midIris, pupil, lensGlass);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const tick = new THREE.Mesh(pool.unitBox, primaryMat);
+      tick.scale.set(0.09, 0.024, 0.024);
+      tick.position.set(Math.cos(a) * 0.31, Math.sin(a) * 0.31, 0);
+      tick.rotation.z = a;
+      group.add(tick);
+    }
+  } else if (archetype === 'cipher-lock') {
+    // Floating 3D cryptographic security padlock + rotating encryption ring
+    const body = new THREE.Mesh(pool.unitBox, hallMat);
+    body.scale.set(0.28, 0.24, 0.14);
+    body.position.y = -0.06;
+    const keyhole = new THREE.Mesh(pool.octa, primaryMat);
+    keyhole.scale.setScalar(0.065);
+    keyhole.position.set(0, -0.06, 0.075);
+    const shackle = new THREE.Mesh(pool.torusMed, pool.silverTrimMat);
+    shackle.scale.set(0.11, 0.13, 0.08);
+    shackle.position.y = 0.12;
+    const shieldRing = new THREE.Mesh(pool.torusThin, secondaryMat);
+    shieldRing.scale.setScalar(0.32);
+    shieldRing.rotation.x = Math.PI / 2.2;
+    group.add(body, keyhole, shackle, shieldRing);
+  } else if (archetype === 'magic-citadel') {
+    // Floating stylized knowledge citadel with central spire & twin turrets
+    const keep = new THREE.Mesh(pool.cyl16, hallMat);
+    keep.scale.set(0.12, 0.28, 0.12);
+    keep.position.y = -0.04;
+    const spire = new THREE.Mesh(pool.cone16, primaryMat);
+    spire.scale.set(0.13, 0.22, 0.13);
+    spire.position.y = 0.2;
+    const ring = new THREE.Mesh(pool.torusThin, secondaryMat);
+    ring.scale.setScalar(0.3);
+    ring.rotation.set(1.25, 0.25, 0);
+    group.add(keep, spire, ring);
+    for (const sx of [-0.18, 0.18]) {
+      const turret = new THREE.Mesh(pool.cyl16, pool.silverTrimMat);
+      turret.scale.set(0.055, 0.2, 0.055);
+      turret.position.set(sx, -0.06, 0);
+      const cap = new THREE.Mesh(pool.cone16, secondaryMat);
+      cap.scale.set(0.065, 0.12, 0.065);
+      cap.position.set(sx, 0.1, 0);
+      group.add(turret, cap);
+    }
   } else if (archetype === 'code-cube') {
-    const cube = new THREE.Mesh(pool.unitBox, pool.darkMetalMat);
-    cube.scale.setScalar(0.27);
-    cube.rotation.set(0.45, 0.65, 0.2);
+    // Floating `< / >` coding bracket + glowing logic core cube
     const core = new THREE.Mesh(pool.octa, primaryMat);
-    core.scale.setScalar(0.21);
+    core.scale.setScalar(0.14);
     const frameRing = new THREE.Mesh(pool.torusThin, secondaryMat);
     frameRing.scale.setScalar(0.31);
-    frameRing.rotation.x = Math.PI / 3;
-    group.add(cube, core, frameRing);
-    for (const s of [-1, 1]) {
-      const bar = new THREE.Mesh(pool.unitBox, primaryMat);
-      bar.scale.set(0.045, 0.28, 0.045);
-      bar.position.set(s * 0.28, 0, 0);
-      group.add(bar);
+    frameRing.rotation.x = Math.PI / 2.6;
+    const slash = new THREE.Mesh(pool.unitBox, pool.satinBrassMat);
+    slash.scale.set(0.032, 0.34, 0.032);
+    slash.rotation.z = -0.32;
+    group.add(core, frameRing, slash);
+    for (const side of [-1, 1]) {
+      const armTop = new THREE.Mesh(pool.unitBox, primaryMat);
+      armTop.scale.set(0.16, 0.034, 0.036);
+      armTop.position.set(side * 0.22, 0.06, 0);
+      armTop.rotation.z = side * -0.62;
+      const armBot = new THREE.Mesh(pool.unitBox, primaryMat);
+      armBot.scale.set(0.16, 0.034, 0.036);
+      armBot.position.set(side * 0.22, -0.06, 0);
+      armBot.rotation.z = side * 0.62;
+      group.add(armTop, armBot);
     }
   } else if (archetype === 'dna-helix') {
     for (let i = 0; i < 6; i++) {
@@ -421,21 +523,21 @@ function buildProjectShowcaseObject(
       const n2 = new THREE.Mesh(pool.sphere14, secondaryMat);
       n2.scale.setScalar(0.046);
       n2.position.set(-x, y, -z);
-      const rung = new THREE.Mesh(pool.cyl16, pool.silverTrimMat);
+      const rung = new THREE.Mesh(pool.cyl16, hallMat);
       rung.scale.set(0.015, 0.26, 0.015);
       rung.position.set(0, y, 0);
       rung.rotation.z = Math.PI / 2;
       rung.rotation.y = -a;
       group.add(n1, n2, rung);
     }
-  } else if (archetype === 'bio-cell') {
+  } else if (archetype === 'microscope-cell') {
     const membrane = new THREE.Mesh(pool.sphere14, pool.clearGlassMat);
-    membrane.scale.set(0.27, 0.23, 0.27);
+    membrane.scale.set(0.26, 0.22, 0.26);
     const nucleus = new THREE.Mesh(pool.icosa, primaryMat);
-    nucleus.scale.setScalar(0.115);
-    const ring = new THREE.Mesh(pool.torusThin, secondaryMat);
-    ring.scale.setScalar(0.3);
-    ring.rotation.x = Math.PI / 2.3;
+    nucleus.scale.setScalar(0.11);
+    const ring = new THREE.Mesh(pool.torusThin, hallMat);
+    ring.scale.setScalar(0.31);
+    ring.rotation.x = Math.PI / 2.2;
     group.add(membrane, nucleus, ring);
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2;
@@ -449,7 +551,7 @@ function buildProjectShowcaseObject(
     stem.scale.set(0.032, 0.34, 0.032);
     stem.position.y = -0.06;
     const leaf1 = new THREE.Mesh(pool.sphere14, primaryMat);
-    leaf1.scale.set(0.18, 0.05, 0.11);
+    leaf1.scale.set(0.18, 0.048, 0.11);
     leaf1.position.set(0.11, 0.08, 0);
     leaf1.rotation.z = 0.42;
     const leaf2 = new THREE.Mesh(pool.sphere14, secondaryMat);
@@ -457,35 +559,91 @@ function buildProjectShowcaseObject(
     leaf2.position.set(-0.1, 0.14, 0.03);
     leaf2.rotation.z = -0.45;
     const crown = new THREE.Mesh(pool.icosa, primaryMat);
-    crown.scale.setScalar(0.11);
+    crown.scale.setScalar(0.105);
     crown.position.set(0, 0.22, 0);
-    group.add(stem, leaf1, leaf2, crown);
+    const bioRing = new THREE.Mesh(pool.torusThin, hallMat);
+    bioRing.scale.setScalar(0.27);
+    bioRing.rotation.x = Math.PI / 2;
+    bioRing.position.y = -0.15;
+    group.add(stem, leaf1, leaf2, crown, bioRing);
   } else if (archetype === 'bird-wing') {
     const body = new THREE.Mesh(pool.cone16, primaryMat);
-    body.scale.set(0.11, 0.32, 0.11);
+    body.scale.set(0.105, 0.32, 0.105);
     body.rotation.x = Math.PI / 2.6;
     const wingL = new THREE.Mesh(pool.unitBox, secondaryMat);
-    wingL.scale.set(0.32, 0.032, 0.16);
+    wingL.scale.set(0.32, 0.03, 0.15);
     wingL.position.set(-0.18, 0.06, 0);
-    wingL.rotation.set(0.12, 0.22, 0.35);
+    wingL.rotation.set(0.12, 0.22, 0.36);
     const wingR = new THREE.Mesh(pool.unitBox, secondaryMat);
-    wingR.scale.set(0.32, 0.032, 0.16);
+    wingR.scale.set(0.32, 0.03, 0.15);
     wingR.position.set(0.18, 0.06, 0);
-    wingR.rotation.set(0.12, -0.22, -0.35);
+    wingR.rotation.set(0.12, -0.22, -0.36);
     const crest = new THREE.Mesh(pool.octa, primaryMat);
-    crest.scale.setScalar(0.08);
+    crest.scale.setScalar(0.075);
     crest.position.set(0, 0.14, 0.13);
-    group.add(body, wingL, wingR, crest);
-  } else if (archetype === 'planet') {
-    const planet = new THREE.Mesh(pool.sphere14, primaryMat);
-    planet.scale.setScalar(0.2);
-    const ring = new THREE.Mesh(pool.torusMed, secondaryMat);
-    ring.scale.set(0.34, 0.34, 0.16);
-    ring.rotation.set(1.22, 0.24, 0.2);
+    const windArc = new THREE.Mesh(pool.torusThin, hallMat);
+    windArc.scale.setScalar(0.29);
+    windArc.rotation.set(Math.PI / 2.3, 0.2, 0);
+    windArc.position.y = -0.06;
+    group.add(body, wingL, wingR, crest, windArc);
+  } else if (archetype === 'nuclear-reactor') {
+    // Glowing Cherenkov nuclear core chamber with 3 fuel rods & containment brass rings
+    const vessel = new THREE.Mesh(pool.cyl24, pool.clearGlassMat);
+    vessel.scale.set(0.2, 0.34, 0.2);
+    const capTop = new THREE.Mesh(pool.torusThin, hallMat);
+    capTop.scale.setScalar(0.24);
+    capTop.rotation.x = Math.PI / 2;
+    capTop.position.y = 0.16;
+    const capBot = new THREE.Mesh(pool.torusThin, hallMat);
+    capBot.scale.setScalar(0.24);
+    capBot.rotation.x = Math.PI / 2;
+    capBot.position.y = -0.16;
+    const orbitRing = new THREE.Mesh(pool.torusThin, secondaryMat);
+    orbitRing.scale.setScalar(0.32);
+    orbitRing.rotation.set(0.95, 0.35, 0);
+    group.add(vessel, capTop, capBot, orbitRing);
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      const rod = new THREE.Mesh(pool.cyl16, primaryMat);
+      rod.scale.set(0.034, 0.38, 0.034);
+      rod.position.set(Math.cos(a) * 0.075, 0, Math.sin(a) * 0.075);
+      group.add(rod);
+    }
+  } else if (archetype === 'solar-orrery') {
+    // Precision brass astronomical orrery with glowing central sun + ringed planet + moon
+    const sun = new THREE.Mesh(pool.sphere14, primaryMat);
+    sun.scale.setScalar(0.145);
+    const ecliptic = new THREE.Mesh(pool.torusThin, hallMat);
+    ecliptic.scale.setScalar(0.32);
+    ecliptic.rotation.set(1.22, 0.22, 0.18);
+    const planet = new THREE.Mesh(pool.sphere14, secondaryMat);
+    planet.scale.setScalar(0.072);
+    planet.position.set(0.29, 0.06, 0.11);
+    const planetRing = new THREE.Mesh(pool.torusThin, pool.whiteCeramicMat);
+    planetRing.scale.setScalar(0.12);
+    planetRing.position.copy(planet.position);
+    planetRing.rotation.set(1.1, 0.3, 0);
     const moon = new THREE.Mesh(pool.sphere14, pool.silverTrimMat);
-    moon.scale.setScalar(0.055);
-    moon.position.set(0.3, 0.13, 0.12);
-    group.add(planet, ring, moon);
+    moon.scale.setScalar(0.048);
+    moon.position.set(-0.24, -0.08, -0.14);
+    group.add(sun, ecliptic, planet, planetRing, moon);
+  } else if (archetype === 'asteroid-probe') {
+    // Faceted deep-space asteroid + golden NASA search radar dish & targeting ring
+    const rock = new THREE.Mesh(pool.icosa, pool.slateMetalMat);
+    rock.scale.set(0.16, 0.13, 0.15);
+    rock.position.set(-0.08, 0.04, 0);
+    rock.rotation.set(0.4, 0.8, 0.2);
+    const dish = new THREE.Mesh(pool.cone16, hallMat);
+    dish.scale.set(0.12, 0.09, 0.12);
+    dish.position.set(0.16, -0.05, 0.06);
+    dish.rotation.set(0, 0, 1.2);
+    const scanRing = new THREE.Mesh(pool.torusThin, primaryMat);
+    scanRing.scale.setScalar(0.28);
+    scanRing.rotation.set(0.6, 0.9, 0);
+    const beacon = new THREE.Mesh(pool.octa, secondaryMat);
+    beacon.scale.setScalar(0.055);
+    beacon.position.set(0.2, 0.16, 0);
+    group.add(rock, dish, scanRing, beacon);
   } else if (archetype === 'rocket') {
     const hull = new THREE.Mesh(pool.cyl16, pool.whiteCeramicMat);
     hull.scale.set(0.095, 0.34, 0.095);
@@ -507,8 +665,8 @@ function buildProjectShowcaseObject(
     }
     group.rotation.z = -0.18;
   } else if (archetype === 'atom') {
-    const nucleus = new THREE.Mesh(pool.sphere14, primaryMat);
-    nucleus.scale.setScalar(0.11);
+    const nucleus = new THREE.Mesh(pool.icosa, primaryMat);
+    nucleus.scale.setScalar(0.115);
     group.add(nucleus);
     const tilts: Array<[number, number, number]> = [
       [0.9, 0.2, 0],
@@ -516,7 +674,10 @@ function buildProjectShowcaseObject(
       [0.35, -0.95, 1.05],
     ];
     tilts.forEach(([rx, ry, rz], idx) => {
-      const orbit = new THREE.Mesh(pool.torusThin, idx === 1 ? primaryMat : secondaryMat);
+      const orbit = new THREE.Mesh(
+        pool.torusThin,
+        idx === 0 ? hallMat : idx === 1 ? primaryMat : secondaryMat
+      );
       orbit.scale.setScalar(0.29);
       orbit.rotation.set(rx, ry, rz);
       group.add(orbit);
@@ -531,15 +692,54 @@ function buildProjectShowcaseObject(
     const neck = new THREE.Mesh(pool.cyl16, pool.clearGlassMat);
     neck.scale.set(0.055, 0.16, 0.055);
     neck.position.y = 0.2;
+    const collar = new THREE.Mesh(pool.torusThin, hallMat);
+    collar.scale.setScalar(0.08);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.26;
     const b1 = new THREE.Mesh(pool.sphere14, secondaryMat);
     b1.scale.setScalar(0.045);
     b1.position.set(0.04, 0.08, 0.03);
     const b2 = new THREE.Mesh(pool.sphere14, primaryMat);
     b2.scale.setScalar(0.036);
-    b2.position.set(-0.04, 0.29, -0.02);
-    group.add(baseFlask, liquid, neck, b1, b2);
+    b2.position.set(-0.04, 0.31, -0.02);
+    group.add(baseFlask, liquid, neck, collar, b1, b2);
+  } else if (archetype === 'crane-elevator') {
+    // Articulated miniature industrial crane mast, boom arm & glowing hoist load
+    const mast = new THREE.Mesh(pool.unitBox, hallMat);
+    mast.scale.set(0.08, 0.44, 0.08);
+    mast.position.set(-0.14, 0.0, 0);
+    const boom = new THREE.Mesh(pool.unitBox, primaryMat);
+    boom.scale.set(0.42, 0.055, 0.065);
+    boom.position.set(0.04, 0.2, 0);
+    boom.rotation.z = 0.12;
+    const cable = new THREE.Mesh(pool.cyl16, pool.silverTrimMat);
+    cable.scale.set(0.012, 0.22, 0.012);
+    cable.position.set(0.18, 0.09, 0);
+    const loadBlock = new THREE.Mesh(pool.unitBox, secondaryMat);
+    loadBlock.scale.set(0.11, 0.1, 0.11);
+    loadBlock.position.set(0.18, -0.04, 0);
+    const basePlate = new THREE.Mesh(pool.unitBox, pool.darkMetalMat);
+    basePlate.scale.set(0.36, 0.045, 0.18);
+    basePlate.position.set(-0.04, -0.22, 0);
+    group.add(mast, boom, cable, loadBlock, basePlate);
+  } else if (archetype === 'propeller-boat') {
+    // Sleek 4-blade precision rotor fan / turbine craft with brass spinner hub
+    const hub = new THREE.Mesh(pool.cyl16, pool.satinBrassMat);
+    hub.scale.set(0.075, 0.12, 0.075);
+    hub.rotation.x = Math.PI / 2;
+    const shroud = new THREE.Mesh(pool.torusThin, hallMat);
+    shroud.scale.setScalar(0.31);
+    group.add(hub, shroud);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const blade = new THREE.Mesh(pool.unitBox, i % 2 === 0 ? primaryMat : secondaryMat);
+      blade.scale.set(0.24, 0.075, 0.02);
+      blade.position.set(Math.cos(a) * 0.14, Math.sin(a) * 0.14, 0);
+      blade.rotation.set(0.28, 0, a);
+      group.add(blade);
+    }
   } else if (archetype === 'smart-home') {
-    const body = new THREE.Mesh(pool.unitBox, pool.slateMetalMat);
+    const body = new THREE.Mesh(pool.unitBox, hallMat);
     body.scale.set(0.32, 0.24, 0.26);
     body.position.y = -0.06;
     const roof = new THREE.Mesh(pool.cone16, primaryMat);
@@ -550,15 +750,15 @@ function buildProjectShowcaseObject(
     winGlow.scale.set(0.18, 0.09, 0.27);
     winGlow.position.y = -0.04;
     const signalRing = new THREE.Mesh(pool.torusThin, primaryMat);
-    signalRing.scale.setScalar(0.16);
+    signalRing.scale.setScalar(0.18);
     signalRing.rotation.x = Math.PI / 2;
-    signalRing.position.y = 0.28;
+    signalRing.position.y = 0.29;
     group.add(body, roof, winGlow, signalRing);
   } else if (archetype === 'gears-mech') {
     const g1 = new THREE.Mesh(pool.torusMed, primaryMat);
     g1.scale.setScalar(0.21);
     g1.position.set(-0.09, 0.04, 0);
-    const hub1 = new THREE.Mesh(pool.cyl16, pool.silverTrimMat);
+    const hub1 = new THREE.Mesh(pool.cyl16, pool.satinBrassMat);
     hub1.scale.set(0.08, 0.06, 0.08);
     hub1.rotation.x = Math.PI / 2;
     hub1.position.copy(g1.position);
@@ -566,26 +766,33 @@ function buildProjectShowcaseObject(
     const g2 = new THREE.Mesh(pool.torusMed, secondaryMat);
     g2.scale.setScalar(0.14);
     g2.position.set(0.17, -0.1, 0.02);
-    const hub2 = new THREE.Mesh(pool.cyl16, pool.darkMetalMat);
+    const hub2 = new THREE.Mesh(pool.cyl16, hallMat);
     hub2.scale.set(0.06, 0.06, 0.06);
     hub2.rotation.x = Math.PI / 2;
     hub2.position.copy(g2.position);
 
-    const frame = new THREE.Mesh(pool.unitBox, pool.slateMetalMat);
+    const frame = new THREE.Mesh(pool.unitBox, hallMat);
     frame.scale.set(0.42, 0.04, 0.12);
     frame.position.y = -0.22;
     group.add(g1, hub1, g2, hub2, frame);
   } else {
-    // art-sculpture
+    // artisan-craft (Art & Design Hall): Warm walnut/brass frame + sculptural calligraphy knot + floating studio pigment orbs
     const knot = new THREE.Mesh(pool.torusKnot, primaryMat);
-    knot.scale.setScalar(0.27);
-    const frameRing = new THREE.Mesh(pool.torusThin, pool.satinBrassMat);
-    frameRing.scale.setScalar(0.32);
-    frameRing.rotation.y = 0.45;
-    const accentOrb = new THREE.Mesh(pool.sphere14, secondaryMat);
-    accentOrb.scale.setScalar(0.065);
-    accentOrb.position.set(0.22, 0.16, 0.1);
-    group.add(knot, frameRing, accentOrb);
+    knot.scale.setScalar(0.26);
+    const brassRing = new THREE.Mesh(pool.torusThin, pool.satinBrassMat);
+    brassRing.scale.setScalar(0.32);
+    brassRing.rotation.set(0.35, 0.48, 0);
+    const walnutHalo = new THREE.Mesh(pool.torusThin, pool.warmWoodMat);
+    walnutHalo.scale.setScalar(0.35);
+    walnutHalo.rotation.set(Math.PI / 2, 0, 0);
+    walnutHalo.position.y = -0.18;
+    const orb1 = new THREE.Mesh(pool.sphere14, secondaryMat);
+    orb1.scale.setScalar(0.062);
+    orb1.position.set(0.22, 0.16, 0.1);
+    const orb2 = new THREE.Mesh(pool.sphere14, primaryMat);
+    orb2.scale.setScalar(0.05);
+    orb2.position.set(-0.22, -0.06, 0.12);
+    group.add(knot, brassRing, walnutHalo, orb1, orb2);
   }
 
   return group;
@@ -1149,10 +1356,32 @@ export function buildProjectBooth(
     worldPos,
     wakeFactor: 0,
     update(dt, elapsed, playerX, playerZ, activeWingId, optimizedMode) {
+      if (!group.visible) {
+        if (handle.wakeFactor > 0) {
+          handle.wakeFactor = 0;
+          auraShell.visible = false;
+        }
+        return;
+      }
+
       const inSameHall = activeWingId === slot.roomId;
       const dx = playerX - handle.worldPos.x;
       const dz = playerZ - handle.worldPos.z;
       const distSq = dx * dx + dz * dz;
+
+      if (optimizedMode && distSq > 6.5 * 6.5) {
+        if (handle.wakeFactor > 0) {
+          handle.wakeFactor = 0;
+          showcaseObj.position.y = stageY;
+          showcaseObj.scale.setScalar(0.95);
+          primaryAccentMat.emissiveIntensity = 0.16;
+          secondaryAccentMat.emissiveIntensity = 0.12;
+          glowRing.scale.setScalar(baseRingScale * 0.95);
+          auraShell.visible = false;
+          auraMat.opacity = 0;
+        }
+        return;
+      }
 
       const step = stepProximityActivation(distSq, inSameHall, handle.wakeFactor, dt);
 
@@ -1166,8 +1395,8 @@ export function buildProjectBooth(
 
       // Smooth float + gentle spin only while awake
       if (f > 0.005) {
-        const hoverAmp = optimizedMode ? 0.035 : 0.065;
-        const spinRate = optimizedMode ? 0.5 : 0.92;
+        const hoverAmp = optimizedMode ? 0.03 : 0.065;
+        const spinRate = optimizedMode ? 0.45 : 0.92;
         showcaseObj.position.y =
           stageY + f * 0.07 + Math.sin(elapsed * 2.1 + phase) * hoverAmp * f;
         showcaseObj.rotation.y += dt * spinRate * f;
@@ -1187,9 +1416,6 @@ export function buildProjectBooth(
       if (f > 0.02 && !optimizedMode) {
         auraShell.visible = true;
         auraMat.opacity = f * 0.14;
-      } else if (f > 0.02 && optimizedMode) {
-        auraShell.visible = true;
-        auraMat.opacity = f * 0.07;
       } else {
         auraShell.visible = false;
         auraMat.opacity = 0;

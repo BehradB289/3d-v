@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1324"/>
+      <stop offset="55%" stop-color="#141e38"/>
+      <stop offset="100%" stop-color="#172540"/>
+    </linearGradient>
+    <radialGradient id="glow3" cx="0.5" cy="0.4" r="0.52">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="640" fill="url(#bg3)"/>
+  <rect width="960" height="640" fill="url(#glow3)"/>
+  <!-- Stylized Code & Neural Matrix -->
+  <g transform="translate(480 285)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="-135,-75 -215,0 -135,75" stroke="#22d3ee" stroke-width="14"/>
+    <polyline points="135,-75 215,0 135,75" stroke="#818cf8" stroke-width="14"/>
+    <line x1="28" y1="-92" x2="-28" y2="92" stroke="#f59e0b" stroke-width="12"/>
+    <circle cx="0" cy="0" r="126" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="14 10"/>
+  </g>
+  <rect x="44" y="44" width="872" height="552" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="3" rx="18"/>
+
+</svg>

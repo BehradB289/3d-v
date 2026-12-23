@@ -657,6 +657,12 @@ export class PresenterUnit {
 
     // Subtle podium glow pulse when visitor is near or presenter is speaking
     const isSpeaking = elapsed < this.speakingUntil;
+    if (this.optimizedMode && !isSpeaking && distToVisitor > 16.5) {
+      return distToVisitor;
+    }
+    if (this.optimizedMode && !isSpeaking && this.frameCounter % 2 !== 0) {
+      return distToVisitor;
+    }
     const isClose = distToVisitor < 6.5;
     this.podiumRingMat.emissiveIntensity = isSpeaking
       ? 0.72 + Math.sin(elapsed * 8) * 0.22

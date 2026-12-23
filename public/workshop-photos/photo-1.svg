@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1c1f26"/>
+      <stop offset="55%" stop-color="#2a241f"/>
+      <stop offset="100%" stop-color="#3b2618"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="0.65" cy="0.35" r="0.55">
+      <stop offset="0%" stop-color="#f97316" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="640" fill="url(#bg1)"/>
+  <rect width="960" height="640" fill="url(#glow1)"/>
+  <g stroke="#f97316" stroke-opacity="0.16" stroke-width="1">
+    <path d="M0 120 H960 M0 240 H960 M0 360 H960 M0 480 H960 M160 0 V640 M320 0 V640 M480 0 V640 M640 0 V640 M800 0 V640"/>
+  </g>
+  <!-- Stylized Robotic Gear & Drafting Arm -->
+  <g transform="translate(480 285)">
+    <circle r="138" fill="none" stroke="#ea580c" stroke-width="8" stroke-dasharray="22 14"/>
+    <circle r="96" fill="#181b22" stroke="#f59e0b" stroke-width="4"/>
+    <circle r="54" fill="none" stroke="#fdba74" stroke-width="3"/>
+    <circle r="20" fill="#ea580c"/>
+    <path d="M-210 95 L-80 -10 L75 -85 L195 30" fill="none" stroke="#e2e8f0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="-80" cy="-10" r="14" fill="#f59e0b"/>
+    <circle cx="75" cy="-85" r="14" fill="#f59e0b"/>
+    <circle cx="195" cy="30" r="12" fill="#38bdf8"/>
+  </g>
+  <rect x="44" y="44" width="872" height="552" fill="none" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="3" rx="18"/>
+
+</svg>

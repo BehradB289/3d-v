@@ -180,7 +180,7 @@ export function generateLocalPresenterReply(
       bestProject.highlights.length > 0
         ? ` ویژگی‌های شاخص آن شامل ${bestProject.highlights.slice(0, 4).join('، ')} است.`
         : '';
-    return `پروژه «${bestProject.title}» توسط ${bestProject.creators} (${bestProject.grade}) ارائه شده است. ${bestProject.summary}${highlights} برای دیدن ویدئو، گالری و اطلاعات تماس می‌توانید مستقیماً روی میز این پروژه در تالار کلیک کنید.`;
+    return `پروژه «${bestProject.title}» توسط ${bestProject.creators} (${bestProject.grade}) ارائه شده است. ${bestProject.summary}${highlights} برای دیدن ویدئوها، عکس‌ها و فایل‌های کامل این پروژه می‌توانید وارد سایت اصلی ویترین شوید یا روی میز این پروژه کلیک کنید.`;
   }
 
   // Mentioning other halls or booths
@@ -212,7 +212,7 @@ function buildSystemInstruction(roomId: string, db: ExhibitionProjectsDatabase):
   return [
     `تو ${hall?.presenterName ?? 'مجری نمایشگاه'}، ${hall?.presenterRole ?? 'مجری هوش مصنوعی'} در «${db.exhibitionTitle}» هستی.`,
     `تالار فعلی: ${room?.title ?? roomId} (${room?.school ?? ''}).`,
-    'به زبان فارسی صمیمی، روان، کوتاه (۲ تا ۴ جمله) و دقیق پاسخ بده تا برای خواندن صوتی و لب‌خوانی مجری سه‌بعدی مناسب باشد.',
+    'به زبان فارسی صمیمی، روان، کوتاه (۲ تا ۴ جمله) و دقیق در قالب گفتگوی متنی پاسخ بده.',
     'پروژه‌های ثبت‌شده در این تالار:',
     projectLines || 'پروژه‌های دانش‌آموزی منتخب این تالار.',
   ].join('\n');

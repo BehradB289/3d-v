@@ -50,6 +50,11 @@ import {
 } from './iranAtmosphere';
 import { WingGeometryInfo } from './navigation';
 import {
+  getPerformanceProfile,
+  shouldRenderProjectBooth,
+  shouldShowWelcomeHologram3D,
+} from './performanceConfig';
+import {
   BoothAssetPool,
   buildProjectBooth,
   ProjectBoothHandle,
@@ -57,12 +62,26 @@ import {
 import { ProceduralTextureBank } from './textures';
 import { PRESENTER_PODIUM_LOCAL, PresenterUnit } from './vrmPresenter';
 import { AutumnWeatherSystem } from './weather';
+import { buildWelcomeHologram3D, WelcomeHologramHandle } from './welcomeHologram3D';
+import {
+  buildEntranceWorkshopWall,
+  DEFAULT_WORKSHOP_PHOTOS,
+  WORKSHOP_WALL_PLACEMENT,
+  WorkshopPhotoEntry,
+  WorkshopWallHandle,
+} from './workshopWall';
 
 export type ViewMode = 'walk' | 'orbit';
 export type MoveDirection = 'forward' | 'backward' | 'left' | 'right';
 
 export interface InteractionTarget {
-  type: 'presenter' | 'photo-booth' | 'quiz-booth' | 'project';
+  type:
+    | 'presenter'
+    | 'photo-booth'
+    | 'quiz-booth'
+    | 'project'
+    | 'welcome-hologram'
+    | 'workshop-wall';
   id: string;
   label: string;
   accentHex?: string;
@@ -73,6 +92,7 @@ export interface MuseumHudState {
   error: string | null;
   mode: ViewMode;
   performanceMode: boolean;
+  welcomeHologramVisible: boolean;
   activeLocationId: string;
   activeTitle: string;
   activeSubtitle: string;
@@ -132,6 +152,7 @@ export class MuseumEngine {
 
   private lastFrameMs = 0;
   private elapsedSec = 0;
+  private frameCounter = 0;
   private frameId = 0;
   private disposed = false;
 
@@ -159,6 +180,8 @@ export class MuseumEngine {
   private presenters = new Map<string, PresenterUnit>();
   private booths: EntertainmentBoothHandle[] = [];
   private quizBoothHandle: EntertainmentBoothHandle | null = null;
+  private welcomeHologram: WelcomeHologramHandle | null = null;
+  private workshopWall: WorkshopWallHandle | null = null;
   private boothAssetPool = new BoothAssetPool();
   private projectBooths: ProjectBoothHandle[] = [];
   private wingStates = new Map<string, WingState>();
@@ -452,12 +475,18 @@ export class MuseumEngine {
     this.fog.color.setHex(atm.fogHex);
     this.fog.density = atm.fogDensity;
 
+    const perfProfile = getPerformanceProfile(
+      this.performanceMode,
+      this.isSoftwareGl,
+      window.devicePixelRatio || 1
+    );
+
     this.hemiLight.color.setHex(atm.hemiSkyHex);
     this.hemiLight.groundColor.setHex(atm.hemiGroundHex);
-    this.hemiLight.intensity = atm.hemiIntensity;
+    this.hemiLight.intensity = atm.hemiIntensity * perfProfile.hemiLightMultiplier;
 
     this.ambientLight.color.setHex(atm.ambientHex);
-    this.ambientLight.intensity = atm.ambientIntensity;
+    this.ambientLight.intensity = atm.ambientIntensity + perfProfile.ambientLightBonus;
 
     this.sunLight.color.setHex(atm.sunHex);
     this.sunLight.intensity = atm.sunIntensity;
@@ -466,7 +495,7 @@ export class MuseumEngine {
     this.centralLight.color.setHex(atm.centralLightHex);
     this.centralLight.intensity = atm.centralLightIntensity;
 
-    this.renderer.toneMappingExposure = atm.exposure;
+    this.renderer.toneMappingExposure = atm.exposure + perfProfile.exposureBonus;
     this.scene.environmentIntensity = atm.environmentIntensity;
 
     // Update exterior autumn lanterns smoothly for dusk & night
@@ -669,6 +698,13 @@ export class MuseumEngine {
       }
     );
 
+    // In-World Floating 3D Welcome Hologram inside the Central Hall (hidden in Performance Mode)
+    this.welcomeHologram = buildWelcomeHologram3D(
+      this.renderer.capabilities.getMaxAnisotropy()
+    );
+    rotundaGroup.add(this.welcomeHologram.group);
+    this.interactionHitboxes.push(this.welcomeHologram.hitbox);
+
     this.buildEntrancePortal(rotundaGroup);
     this.buildPanoramicConservatory(rotundaGroup);
 
@@ -794,9 +830,10 @@ export class MuseumEngine {
     );
     bannerFront.position.set(0, entArchH + 1.75, zWall + WALL_T / 2 + canopyDepth + 0.04);
 
-    // Two eye-level entrance totems (with exact OBB colliders)
-    [-4.15, 4.15].forEach((tx, idx) => {
-      const rotY = idx === 0 ? 0.22 : -0.22;
+    // Right-side entrance directory totem (left side is dedicated to the "مدرسه من" photo wall)
+    {
+      const tx = 4.15;
+      const rotY = -0.22;
       const totemGroup = new THREE.Group();
       totemGroup.position.set(tx, 0, zWall + 8.0);
       totemGroup.rotation.y = rotY;
@@ -810,7 +847,7 @@ export class MuseumEngine {
       const posterFace = new THREE.Mesh(
         new THREE.PlaneGeometry(1.46, 2.75),
         new THREE.MeshBasicMaterial({
-          map: this.textureBank.createEntranceTotemPosterTexture(idx === 0),
+          map: this.textureBank.createEntranceTotemPosterTexture(false),
         })
       );
       posterFace.position.set(0, 1.65, 0.09);
@@ -819,21 +856,21 @@ export class MuseumEngine {
       g.add(totemGroup);
 
       this.collisionWorld.obbs.push({
-        id: `entrance-totem-${idx}`,
+        id: 'entrance-totem-right',
         cx: tx,
         cz: zWall + 8.0,
         halfW: 0.92,
         halfD: 0.38,
         rotY,
       });
-    });
+    }
 
     // Four warm autumn pathway lanterns flanking the approach walkway (with circle colliders)
     const lanternPositions: Array<[number, number, boolean]> = [
       [-5.6, zWall + 6.5, true],
       [5.6, zWall + 6.5, true],
-      [-5.6, zWall + 14.5, false],
-      [5.6, zWall + 14.5, false],
+      [-5.6, zWall + 18.2, false],
+      [5.6, zWall + 18.2, false],
     ];
     lanternPositions.forEach(([lx, lz, hasLight], idx) => {
       const { group: lGroup, handle } = buildPathwayLantern(hasLight);
@@ -848,20 +885,35 @@ export class MuseumEngine {
       });
     });
 
+    // Freestanding 3D Entrance Workshop Photo Wall ("دیوار کارگاه‌ها") with 5 GitHub-editable photos
+    this.workshopWall = buildEntranceWorkshopWall(
+      this.renderer.capabilities.getMaxAnisotropy()
+    );
+    g.add(this.workshopWall.group);
+    this.interactionHitboxes.push(this.workshopWall.hitbox);
+    this.collisionWorld.obbs.push({
+      id: 'entrance-workshop-wall',
+      cx: WORKSHOP_WALL_PLACEMENT.x,
+      cz: WORKSHOP_WALL_PLACEMENT.z,
+      halfW: WORKSHOP_WALL_PLACEMENT.halfW,
+      halfD: WORKSHOP_WALL_PLACEMENT.halfD,
+      rotY: WORKSHOP_WALL_PLACEMENT.rotY,
+    });
+
     g.add(leftPier, rightPier, lintel, threshold, walkway, canopy, bannerBoard, bannerFront);
     parent.add(g);
 
-    // Two welcome benches on the exterior plaza (with exact OBB colliders)
+    // Two welcome benches on the exterior plaza (positioned cleanly clear of Workshop Wall)
     this.addBenchWithCollider(
       g,
-      new THREE.Vector3(-4.8, 0, zWall + 12.2),
+      new THREE.Vector3(-4.8, 0, zWall + 15.8),
       Math.PI / 2,
       'نیمکت ورودی نمایشگاه',
       'entrance-bench-left'
     );
     this.addBenchWithCollider(
       g,
-      new THREE.Vector3(4.8, 0, zWall + 12.2),
+      new THREE.Vector3(4.8, 0, zWall + 15.8),
       -Math.PI / 2,
       'نیمکت ورودی نمایشگاه',
       'entrance-bench-right'
@@ -1373,12 +1425,12 @@ export class MuseumEngine {
 
     // Golden-amber & burnt-sienna autumn trees framing the ceremonial entrance walkway
     const entranceTrees: Array<[number, number, boolean, number, number]> = [
-      [-7.4, APOTHEM + 6.4, true, 1.24, 1],
-      [7.4, APOTHEM + 6.4, true, 1.2, 3],
-      [-7.2, APOTHEM + 12.2, true, 1.15, 0],
-      [7.2, APOTHEM + 12.2, true, 1.18, 2],
-      [-8.4, APOTHEM + 17.2, false, 1.12, 1],
-      [8.4, APOTHEM + 17.2, false, 1.15, 2],
+      [-7.8, APOTHEM + 6.4, true, 1.24, 1],
+      [7.8, APOTHEM + 6.4, true, 1.2, 3],
+      [-9.8, APOTHEM + 12.2, true, 1.15, 0],
+      [9.8, APOTHEM + 12.2, true, 1.18, 2],
+      [-8.8, APOTHEM + 17.6, false, 1.12, 1],
+      [8.8, APOTHEM + 17.6, false, 1.15, 2],
       [-11.8, APOTHEM + 10.6, true, 1.32, 4],
       [11.8, APOTHEM + 10.6, true, 1.28, 5],
     ];
@@ -1500,24 +1552,72 @@ export class MuseumEngine {
   }
 
   private applyPerformanceSettings(enabled: boolean): void {
-    const targetDpr =
-      enabled || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer.setPixelRatio(targetDpr);
-    const shadowsEnabled = !enabled && !this.isSoftwareGl;
-    this.renderer.shadowMap.enabled = shadowsEnabled;
+    const profile = getPerformanceProfile(
+      enabled,
+      this.isSoftwareGl,
+      window.devicePixelRatio || 1
+    );
+
+    this.renderer.setPixelRatio(profile.pixelRatio);
+    this.renderer.shadowMap.enabled = profile.shadowsEnabled;
     if (this.sunLight) {
-      this.sunLight.castShadow = shadowsEnabled;
+      this.sunLight.castShadow = profile.shadowsEnabled;
+    }
+
+    // In optimized mode, disable expensive PMREM environment sampling & dynamic point lights
+    // while compensating smoothly via hemisphere/ambient fill in syncIranAtmosphere(true).
+    this.scene.environment = profile.useEnvironmentMap ? this.envTexture : null;
+    if (this.centralLight) {
+      this.centralLight.visible = profile.enablePointLights;
     }
     for (const lantern of this.lanterns) {
       if (lantern.pointLight) {
-        lantern.pointLight.visible = !enabled;
+        lantern.pointLight.visible = profile.enablePointLights;
       }
     }
+    for (const ws of this.wingStates.values()) {
+      ws.corridorLight.visible = profile.enablePointLights;
+    }
+
     this.weather?.setOptimizedMode(enabled);
     for (const presenter of this.presenters.values()) {
       presenter.setOptimizedMode(enabled);
     }
+
+    // Hide the floating 3D Welcome Hologram whenever Performance Mode is active
+    this.welcomeHologram?.setVisible(shouldShowWelcomeHologram3D(enabled));
+
+    // Immediately sync booth visibility, interaction prompts, and compensated ambient lighting
+    this.updateBoothVisibilityCulling();
+    this.checkNearbyInteraction();
+    this.syncIranAtmosphere(true);
     this.handleResize();
+  }
+
+  public getWorkshopWallEntries(): WorkshopPhotoEntry[] {
+    return this.workshopWall?.getEntries() ?? DEFAULT_WORKSHOP_PHOTOS;
+  }
+
+  private updateBoothVisibilityCulling(): void {
+    const playerX = this.mode === 'walk' ? this.walkPos.x : this.orbitTarget.x;
+    const playerZ = this.mode === 'walk' ? this.walkPos.z : this.orbitTarget.z;
+    const activeWingId = this.mode === 'walk' ? this.currentWingId : null;
+
+    for (const pb of this.projectBooths) {
+      const dx = playerX - pb.worldPos.x;
+      const dz = playerZ - pb.worldPos.z;
+      const distSq = dx * dx + dz * dz;
+      const shouldShow = shouldRenderProjectBooth(
+        this.performanceMode,
+        this.mode,
+        activeWingId,
+        pb.roomId,
+        distSq
+      );
+      if (pb.group.visible !== shouldShow) {
+        pb.group.visible = shouldShow;
+      }
+    }
   }
 
   public setInputPaused(paused: boolean): void {
@@ -1848,6 +1948,38 @@ export class MuseumEngine {
       }
     }
 
+    if (this.welcomeHologram && this.welcomeHologram.isVisible()) {
+      const holoDist = Math.hypot(
+        this.walkPos.x - this.welcomeHologram.worldPos.x,
+        this.walkPos.z - this.welcomeHologram.worldPos.z
+      );
+      if (holoDist < Math.min(bestDist, 5.8)) {
+        bestDist = holoDist;
+        best = {
+          type: 'welcome-hologram',
+          id: 'welcome-hologram',
+          label: 'باز کردن هولوگرام راهنما و سایت اصلی ویترین (F)',
+          accentHex: '#22d3ee',
+        };
+      }
+    }
+
+    if (this.workshopWall) {
+      const wallDist = Math.hypot(
+        this.walkPos.x - this.workshopWall.worldPos.x,
+        this.walkPos.z - this.workshopWall.worldPos.z
+      );
+      if (wallDist < Math.min(bestDist, 6.4)) {
+        bestDist = wallDist;
+        best = {
+          type: 'workshop-wall',
+          id: 'entrance-workshop-wall',
+          label: 'مشاهده گالری «مدرسه من» (F)',
+          accentHex: '#d97706',
+        };
+      }
+    }
+
     // Check nearby project booths inside the current hall
     if (this.currentWingId) {
       const maxBoothDist = Math.min(bestDist, 4.15);
@@ -1920,6 +2052,7 @@ export class MuseumEngine {
       error,
       mode: this.mode,
       performanceMode: this.performanceMode,
+      welcomeHologramVisible: this.welcomeHologram ? this.welcomeHologram.isVisible() : false,
       activeLocationId: this.activeLocationId,
       activeTitle,
       activeSubtitle,
@@ -2155,10 +2288,31 @@ export class MuseumEngine {
 
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
 
-    // 1. Check 3D VRM Presenters, 2 Entertainment Booths & 50 Project Desks first
+    // 1. Check 3D VRM Presenters, 2 Entertainment Booths, Floating Welcome Hologram, Workshop Wall & 50 Project Desks
     const interactionHits = this.raycaster.intersectObjects(this.interactionHitboxes, false);
-    if (interactionHits.length > 0) {
-      const data = interactionHits[0].object.userData;
+    for (const hit of interactionHits) {
+      const data = hit.object.userData;
+      if (data.hologramId === 'welcome-hologram') {
+        if (!this.welcomeHologram?.isVisible()) continue;
+        if (this.onInteractionTrigger) {
+          this.onInteractionTrigger({
+            type: 'welcome-hologram',
+            id: 'welcome-hologram',
+            label: 'راهنمای هولوگرافیک نمایشگاه',
+            accentHex: '#22d3ee',
+          });
+          return;
+        }
+      }
+      if (data.workshopWallId && this.onInteractionTrigger) {
+        this.onInteractionTrigger({
+          type: 'workshop-wall',
+          id: String(data.workshopWallId),
+          label: 'مدرسه من',
+          accentHex: '#d97706',
+        });
+        return;
+      }
       if (data.projectId && this.onInteractionTrigger) {
         this.onInteractionTrigger({
           type: 'project',
@@ -2264,18 +2418,24 @@ export class MuseumEngine {
     const dt = Math.min(Math.max((nowMs - this.lastFrameMs) / 1000, 0.001), 0.06);
     this.lastFrameMs = nowMs;
     this.elapsedSec += dt;
+    this.frameCounter++;
     const elapsed = this.elapsedSec;
 
     // 1. Live Iran Time Atmosphere Sync
     this.syncIranAtmosphere(false);
 
     // 2. Kinetic Sculptures, 6 VRM Presenters, and 2 Entertainment Booths
-    for (const item of this.animatedObjects) {
-      if (item.type === 'spinY' && item.speed) {
-        item.obj.rotation.y += dt * item.speed;
-      } else if (item.type === 'spin') {
-        item.obj.rotation.x += dt * (item.speedX ?? 0);
-        item.obj.rotation.y += dt * (item.speedY ?? 0);
+    // In optimized mode, throttle decorative kinetic sculptures & off-zone entertainment booths
+    const runDecorAnim = !this.performanceMode || this.frameCounter % 2 === 0;
+    if (runDecorAnim) {
+      const animDt = this.performanceMode ? dt * 2 : dt;
+      for (const item of this.animatedObjects) {
+        if (item.type === 'spinY' && item.speed) {
+          item.obj.rotation.y += animDt * item.speed;
+        } else if (item.type === 'spin') {
+          item.obj.rotation.x += animDt * (item.speedX ?? 0);
+          item.obj.rotation.y += animDt * (item.speedY ?? 0);
+        }
       }
     }
 
@@ -2283,14 +2443,22 @@ export class MuseumEngine {
       presenter.update(dt, elapsed, this.camera.position);
     }
 
-    for (const booth of this.booths) {
-      booth.update(dt, elapsed);
+    if (!this.performanceMode || (this.currentWingId === null && this.frameCounter % 2 === 0)) {
+      const boothDt = this.performanceMode ? dt * 2 : dt;
+      for (const booth of this.booths) {
+        booth.update(boothDt, elapsed);
+      }
     }
 
-    // Proximity-culled 3D Project Desks (sleeping booths do zero animation work)
+    this.welcomeHologram?.update(dt, elapsed);
+
+    // Dynamic off-hall booth visibility culling (optimized mode) + proximity wake/sleep
     const playerX = this.mode === 'walk' ? this.walkPos.x : this.orbitTarget.x;
     const playerZ = this.mode === 'walk' ? this.walkPos.z : this.orbitTarget.z;
     const activeBoothWingId = this.mode === 'walk' ? this.currentWingId : null;
+    if (this.performanceMode) {
+      this.updateBoothVisibilityCulling();
+    }
     for (const pb of this.projectBooths) {
       pb.update(dt, elapsed, playerX, playerZ, activeBoothWingId, this.performanceMode);
     }
@@ -2395,7 +2563,14 @@ export class MuseumEngine {
     if (this.weather) {
       const anchorX = this.mode === 'orbit' ? this.orbitTarget.x : this.camera.position.x;
       const anchorZ = this.mode === 'orbit' ? this.orbitTarget.z : this.camera.position.z;
-      this.weather.update(dt, elapsed, anchorX, anchorZ, this.wingGeomList);
+      this.weather.update(
+        dt,
+        elapsed,
+        anchorX,
+        anchorZ,
+        this.wingGeomList,
+        this.mode === 'walk' && this.currentWingId !== null
+      );
     }
   }
 
@@ -2418,6 +2593,11 @@ export class MuseumEngine {
     this.presenters.clear();
     this.projectBooths = [];
     this.boothAssetPool.dispose();
+
+    this.welcomeHologram?.dispose();
+    this.welcomeHologram = null;
+    this.workshopWall?.dispose();
+    this.workshopWall = null;
 
     this.weather?.dispose();
     this.textureBank?.dispose();

@@ -4,6 +4,8 @@ import { PhotoBoothModal } from './components/PhotoBoothModal';
 import { PresenterChatModal } from './components/PresenterChatModal';
 import { ProjectDetailModal } from './components/ProjectDetailModal';
 import { QuizBoothModal } from './components/QuizBoothModal';
+import { WelcomeHologramModal } from './components/WelcomeHologramModal';
+import { WorkshopWallModal } from './components/WorkshopWallModal';
 import { PROJECTS } from './data/projects';
 import { MUSEUM_DATA } from './museum/constants';
 import {
@@ -13,6 +15,7 @@ import {
   MuseumHudState,
   ViewMode,
 } from './museum/MuseumEngine';
+import { DEFAULT_WORKSHOP_PHOTOS } from './museum/workshopWall';
 import { EXHIBITION_PROJECTS_DB } from './services/presenterAI';
 
 type ActiveModal =
@@ -20,6 +23,8 @@ type ActiveModal =
   | { type: 'project'; projectId: string }
   | { type: 'photo-booth' }
   | { type: 'quiz-booth' }
+  | { type: 'welcome-hologram' }
+  | { type: 'workshop-wall' }
   | null;
 
 const INITIAL_HUD_STATE: MuseumHudState = {
@@ -27,6 +32,7 @@ const INITIAL_HUD_STATE: MuseumHudState = {
   error: null,
   mode: 'walk',
   performanceMode: false,
+  welcomeHologramVisible: true,
   activeLocationId: 'entrance',
   activeTitle: MUSEUM_DATA.entrance.title,
   activeSubtitle: MUSEUM_DATA.entrance.school,
@@ -74,6 +80,10 @@ export default function App() {
       setActiveModal({ type: 'photo-booth' });
     } else if (target.type === 'quiz-booth') {
       setActiveModal({ type: 'quiz-booth' });
+    } else if (target.type === 'welcome-hologram') {
+      setActiveModal({ type: 'welcome-hologram' });
+    } else if (target.type === 'workshop-wall') {
+      setActiveModal({ type: 'workshop-wall' });
     }
   }, []);
 
@@ -113,8 +123,17 @@ export default function App() {
   }, []);
 
   const handleTogglePerformance = useCallback(() => {
-    engineRef.current?.setPerformanceMode(!hudState.performanceMode);
+    const nextEnabled = !hudState.performanceMode;
+    engineRef.current?.setPerformanceMode(nextEnabled);
+    if (nextEnabled) {
+      setActiveModal((prev) => (prev?.type === 'welcome-hologram' ? null : prev));
+    }
   }, [hudState.performanceMode]);
+
+  const handleEnablePerformanceFromHologram = useCallback(() => {
+    engineRef.current?.setPerformanceMode(true);
+    setActiveModal(null);
+  }, []);
 
   const handleBenchAction = useCallback(() => {
     engineRef.current?.toggleBenchAction();
@@ -158,6 +177,7 @@ export default function App() {
       data-mode={hudState.mode}
       data-location={hudState.activeLocationId}
       data-perf={hudState.performanceMode ? 'optimized' : 'standard'}
+      data-hologram-visible={hudState.welcomeHologramVisible ? 'true' : 'false'}
       className="relative h-full w-full overflow-hidden bg-[#171412]"
     >
       {/* Dedicated isolated WebGL canvas container */}
@@ -178,7 +198,7 @@ export default function App() {
         onJoystickMove={handleJoystickMove}
       />
 
-      {/* Interactive Modals */}
+      {/* Interactive Modals (opened strictly on user click / F interaction in 3D space) */}
       {activeModal?.type === 'presenter' && (
         <PresenterChatModal
           roomId={activeModal.roomId}
@@ -200,6 +220,21 @@ export default function App() {
           onClose={() => setActiveModal(null)}
           onCaptureBackdrop={handleCaptureBackdrop}
           onCapturePresenterPortrait={handleCapturePresenterPortrait}
+        />
+      )}
+
+      {activeModal?.type === 'welcome-hologram' && (
+        <WelcomeHologramModal
+          performanceMode={hudState.performanceMode}
+          onEnablePerformance={handleEnablePerformanceFromHologram}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal?.type === 'workshop-wall' && (
+        <WorkshopWallModal
+          entries={engineRef.current?.getWorkshopWallEntries() ?? DEFAULT_WORKSHOP_PHOTOS}
+          onClose={() => setActiveModal(null)}
         />
       )}
 

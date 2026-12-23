@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Send, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { Send, Sparkles, X } from 'lucide-react';
 import { MUSEUM_DATA } from '../museum/constants';
 import {
   askPresenterAI,
@@ -12,43 +12,6 @@ interface PresenterChatModalProps {
   projectsDb: ExhibitionProjectsDatabase;
   onClose: () => void;
   onPresenterSpeak: (roomId: string, durationSec: number) => void;
-}
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  0: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  results: {
-    length: number;
-    [index: number]: SpeechRecognitionResultLike;
-  };
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  start: () => void;
-  stop: () => void;
-  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-}
-
-type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
 export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
@@ -73,26 +36,15 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
-  const [isListening, setIsListening] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const speechSupported = Boolean(getSpeechRecognitionCtor());
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isSending]);
 
   useEffect(() => {
-    onPresenterSpeak(room.id, 2.8);
-    return () => {
-      recognitionRef.current?.stop();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
+    onPresenterSpeak(room.id, 2.2);
   }, [room.id, onPresenterSpeak]);
 
   useEffect(() => {
@@ -103,28 +55,6 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const speakPersianReply = (text: string) => {
-    const wordCount = text.split(/\s+/).filter(Boolean).length;
-    const estDuration = Math.min(12, Math.max(2.2, wordCount * 0.36));
-    onPresenterSpeak(room.id, estDuration);
-
-    if (!voiceOutputEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'fa-IR';
-      utter.rate = 0.96;
-      const voices = window.speechSynthesis.getVoices();
-      const faVoice = voices.find((v) => v.lang.toLowerCase().startsWith('fa'));
-      if (faVoice) utter.voice = faVoice;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // Speech synthesis unavailable in headless or restricted browser
-    }
-  };
-
   const sendMessage = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed || isSending) return;
@@ -132,56 +62,14 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
     const nextHistory: ChatTurn[] = [...messages, { role: 'user', text: trimmed }];
     setMessages(nextHistory);
     setInputValue('');
-    setVoiceError(null);
     setIsSending(true);
 
     try {
       const { reply } = await askPresenterAI(room.id, trimmed, messages, projectsDb);
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
-      speakPersianReply(reply);
+      onPresenterSpeak(room.id, 2.6);
     } finally {
       setIsSending(false);
-    }
-  };
-
-  const toggleVoiceInput = () => {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setVoiceError('ورودی صوتی فارسی در این مرورگر پشتیبانی نمی‌شود.');
-      return;
-    }
-
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
-      return;
-    }
-
-    try {
-      const rec = new Ctor();
-      rec.lang = 'fa-IR';
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      rec.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
-        if (transcript) {
-          void sendMessage(transcript);
-        }
-      };
-      rec.onerror = () => {
-        setVoiceError('صدایی دریافت نشد یا دسترسی میکروفون مجاز نیست.');
-        setIsListening(false);
-      };
-      rec.onend = () => {
-        setIsListening(false);
-      };
-      recognitionRef.current = rec;
-      setVoiceError(null);
-      setIsListening(true);
-      rec.start();
-    } catch {
-      setVoiceError('امکان فعال‌سازی میکروفون وجود ندارد.');
-      setIsListening(false);
     }
   };
 
@@ -191,10 +79,13 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
       aria-modal="true"
       aria-labelledby="presenter-chat-title"
       data-testid="presenter-chat-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-3 sm:p-5"
     >
       <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-amber-200/20 bg-[#171412]/96 text-stone-100 shadow-2xl">
-        {/* Header */}
+        {/* Header (Pure Text Chat — No Voice/Audio) */}
         <div
           className="flex items-center justify-between gap-3 border-b border-stone-800 px-5 py-4"
           style={{
@@ -216,39 +107,22 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
                 {presenterName}
               </h2>
               <p className="truncate text-xs text-stone-300">
-                {presenterRole} · {room.title}
+                {presenterRole} · گفتگوی متنی
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !voiceOutputEnabled;
-                setVoiceOutputEnabled(next);
-                if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                  window.speechSynthesis.cancel();
-                }
-              }}
-              aria-label={voiceOutputEnabled ? 'قطع پخش صدا' : 'فعال کردن پخش صدا'}
-              title={voiceOutputEnabled ? 'پخش صوتی پاسخ روشن است' : 'پخش صوتی پاسخ خاموش است'}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-stone-700/80 bg-stone-800/80 text-stone-200 transition-colors hover:bg-stone-700"
-            >
-              {voiceOutputEnabled ? <Volume2 className="h-4 w-4 text-amber-300" /> : <VolumeX className="h-4 w-4 text-stone-400" />}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="بستن پنجره گفتگو"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-stone-700/80 bg-stone-800/80 text-stone-200 transition-colors hover:bg-stone-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="بستن پنجره گفتگو"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-stone-700/80 bg-stone-800/80 text-stone-200 transition-colors hover:bg-stone-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
-        {/* Quick Project Prompts (Scrollable for large halls like Science & Research) */}
+        {/* Quick Project Prompts */}
         <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto border-b border-stone-800/90 bg-stone-950/40 px-4 py-2.5">
           <button
             type="button"
@@ -300,7 +174,7 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
           <div ref={listEndRef} />
         </div>
 
-        {/* Input Form */}
+        {/* Text-Only Input Form */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -308,29 +182,7 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
           }}
           className="border-t border-stone-800 bg-stone-950/60 p-3.5"
         >
-          {voiceError && (
-            <p className="mb-2 text-[11px] text-rose-300">{voiceError}</p>
-          )}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleVoiceInput}
-              disabled={!speechSupported}
-              aria-label={isListening ? 'توقف ضبط صدا' : 'پرسش صوتی فارسی'}
-              title={
-                speechSupported
-                  ? 'پرسش صوتی به زبان فارسی'
-                  : 'ورودی صوتی در این مرورگر در دسترس نیست'
-              }
-              className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                isListening
-                  ? 'border-rose-400 bg-rose-600 text-white'
-                  : 'border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700'
-              }`}
-            >
-              {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
-
             <input
               type="text"
               value={inputValue}

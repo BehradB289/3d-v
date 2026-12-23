@@ -182,14 +182,18 @@ export class AutumnWeatherSystem {
   private optimizedMode = false;
   private activeRainCount = 1200;
   private activeLeafCount = 110;
+  private optFrameCounter = 0;
+  private optAccumDt = 0;
 
   public setOptimizedMode(enabled: boolean): void {
     this.optimizedMode = enabled;
-    this.activeRainCount = enabled ? Math.floor(this.rainCount * 0.35) : this.rainCount;
-    this.activeLeafCount = enabled ? Math.floor(this.leafCount * 0.3) : this.leafCount;
+    this.activeRainCount = enabled ? Math.max(120, Math.floor(this.rainCount * 0.12)) : this.rainCount;
+    this.activeLeafCount = enabled ? Math.max(18, Math.floor(this.leafCount * 0.18)) : this.leafCount;
     this.rainLines.geometry.setDrawRange(0, this.activeRainCount * 2);
     this.rippleMesh.visible = !enabled;
     this.leafMesh.count = this.activeLeafCount;
+    this.optFrameCounter = 0;
+    this.optAccumDt = 0;
   }
 
   public applyAtmosphere(rainColorHex: number, rainOpacity: number): void {
@@ -204,8 +208,21 @@ export class AutumnWeatherSystem {
     elapsed: number,
     anchorX: number,
     anchorZ: number,
-    wings: WingGeometryInfo[]
+    wings: WingGeometryInfo[],
+    playerInsideWing = false
   ): void {
+    if (this.optimizedMode) {
+      this.optFrameCounter++;
+      this.optAccumDt += dt;
+      // Inside a hall with small windows or every odd frame: throttle particle uploads aggressively
+      const interval = playerInsideWing ? 4 : 2;
+      if (this.optFrameCounter % interval !== 0) {
+        return;
+      }
+      dt = Math.min(this.optAccumDt, 0.16);
+      this.optAccumDt = 0;
+    }
+
     // 1. Update Dual-Density Soft Rain Streaks (strictly keeping museum interior dry)
     const windX = -1.55 * dt;
     const windZ = -0.8 * dt;

@@ -1,0 +1,2277 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>نمایشگاه سه‌بعدی مجتمع علوم پزشکی شیراز</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <!-- Vazirmatn Font for Crisp Persian UI & Canvas Signs -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
+            background-color: #cbd5e1;
+            color: #f8fafc;
+            user-select: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.76);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+        }
+        .glass-btn {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            transition: all 0.2s ease;
+        }
+        .glass-btn:hover {
+            background: rgba(30, 41, 59, 0.94);
+            border-color: rgba(255, 255, 255, 0.3);
+            transform: translateY(-1px);
+        }
+        .glass-btn.active {
+            background: linear-gradient(135deg, #f97316, #ea580c);
+            border-color: rgba(255, 255, 255, 0.38);
+            color: #ffffff;
+            box-shadow: 0 6px 20px rgba(249, 115, 22, 0.4);
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        @keyframes pulseRing {
+            0% { transform: scale(0.92); opacity: 0.9; }
+            50% { transform: scale(1.06); opacity: 0.45; }
+            100% { transform: scale(0.92); opacity: 0.9; }
+        }
+        .loader-ring {
+            animation: pulseRing 1.8s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D Viewport Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#090d16] transition-opacity duration-500 px-6 text-center">
+        <div class="w-20 h-20 rounded-3xl bg-gradient-to-br from-orange-500/20 to-teal-500/20 border border-white/15 flex items-center justify-center mb-6 loader-ring">
+            <svg class="w-10 h-10 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                <path d="M2 17l10 5 10-5"/>
+                <path d="M2 12l10 5 10-5"/>
+            </svg>
+        </div>
+        <h1 class="text-xl md:text-2xl font-extrabold text-white tracking-tight mb-2">
+            نمایشگاه سه‌بعدی مجتمع علوم پزشکی شیراز
+        </h1>
+        <p id="loading-status" class="text-xs sm:text-sm text-slate-400">
+            در حال آماده‌سازی ورودی نمایشگاه و ۶ تالار با قابلیت امتداد بی‌نهایت...
+        </p>
+    </div>
+
+    <!-- Minimal Clean Top HUD Bar -->
+    <header class="fixed top-3 inset-x-3 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <!-- Active Location Badge -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex items-center gap-3 pointer-events-auto max-w-[92vw] sm:max-w-md">
+            <span id="active-room-dot" class="w-3 h-3 rounded-full shrink-0 bg-orange-500 shadow-lg"></span>
+            <div class="min-w-0">
+                <h2 id="active-room-title" class="text-xs sm:text-sm font-bold text-white truncate">
+                    ورودی نمایشگاه مجتمع علوم پزشکی شیراز
+                </h2>
+                <p id="active-room-subtitle" class="text-[11px] sm:text-xs text-slate-300 truncate mt-0.5">
+                    محوطه ورودی • روبه‌روی پوستر اصلی نمایشگاه
+                </p>
+            </div>
+        </div>
+
+        <!-- Clean Functional Controls (Infinite Extend + View Mode Only) -->
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <!-- Extend Active Gallery Wing Button (Visible Inside Any Gallery Wing) -->
+            <button id="btn-extend-wing" class="hidden glass-btn active rounded-xl px-3.5 py-2 text-xs font-bold text-white items-center gap-1.5 cursor-pointer" title="افزودن یک بخش جدید به انتهای این تالار (بی‌نهایت)">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <path d="M12 5v14M5 12h14"/>
+                </svg>
+                <span id="btn-extend-label">امتداد تالار (+۱ بخش)</span>
+            </button>
+
+            <!-- Walk / Overview Mode Toggle -->
+            <button id="btn-mode-toggle" class="glass-btn rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer" title="تغییر بین قدم‌زنی و نمای کلی بالا">
+                <svg class="w-4 h-4 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <span id="btn-mode-label">نمای کلی</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Dynamic Toast Notification (e.g., When a Gallery Extends Infinitely) -->
+    <div id="toast-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-full px-4 py-1.5 text-xs font-semibold text-emerald-300 opacity-0 pointer-events-none transition-opacity duration-300">
+    </div>
+
+    <!-- Bench Sit / Stand Interactive Prompt -->
+    <div id="bench-prompt" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 hidden pointer-events-auto">
+        <button id="btn-bench-action" class="glass-btn active rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold text-white flex items-center gap-2 cursor-pointer shadow-xl">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M4 12h16M6 12v6M18 12v6M5 9h14"/>
+            </svg>
+            <span id="bench-action-label">نشستن روی نیمکت (E)</span>
+        </button>
+    </div>
+
+    <!-- Touch / On-Screen Movement D-Pad (Visible in Walk Mode) -->
+    <div id="walk-controls" class="fixed bottom-24 right-4 z-20 flex flex-col items-center gap-1.5">
+        <button data-dir="forward" class="walk-pad-btn w-12 h-12 rounded-2xl glass-btn flex items-center justify-center text-white active:scale-95">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+        <div class="flex items-center gap-1.5">
+            <button data-dir="right" class="walk-pad-btn w-12 h-12 rounded-2xl glass-btn flex items-center justify-center text-white active:scale-95">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </button>
+            <button data-dir="backward" class="walk-pad-btn w-12 h-12 rounded-2xl glass-btn flex items-center justify-center text-white active:scale-95">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+            </button>
+            <button data-dir="left" class="walk-pad-btn w-12 h-12 rounded-2xl glass-btn flex items-center justify-center text-white active:scale-95">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- Bottom Quick Teleport Navigation Bar + Concise Hint -->
+    <footer class="fixed bottom-3 inset-x-3 z-20 flex flex-col items-center gap-2 pointer-events-none">
+        <div id="controls-hint" class="hidden sm:flex items-center gap-3 px-3.5 py-1 rounded-full bg-slate-950/70 border border-white/10 text-[11px] text-slate-200 backdrop-blur-md">
+            <span>WASD / جهت‌ها: حرکت</span>
+            <span class="opacity-40">|</span>
+            <span>درگ ماوس: نگاه به اطراف</span>
+            <span class="opacity-40">|</span>
+            <span>کلیک روی نیمکت یا کلید E: نشستن</span>
+            <span class="opacity-40">|</span>
+            <span>حرکت به انتهای تالار: امتداد بی‌نهایت خودکار</span>
+        </div>
+
+        <nav id="teleport-bar" class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pointer-events-auto">
+            <!-- Dynamically populated by JS -->
+        </nav>
+    </footer>
+
+    <script>
+        /* =========================================================================
+           MUSEUM & 6-CATEGORY INFINITE EXHIBITION 3D ENGINE
+           - Zero Z-fighting Doorways & Seamless Thresholds
+           - Starts at Exterior Entrance Facing the Grand Exhibition Poster
+           - Interactive Benches: Click or Press 'E' to Sit & Relax Anywhere
+           - Infinite Modular Extension for Every Gallery Wing (Auto + Manual)
+           - Pure Bright Museum Daylight (No Night Mode, No Guide, No Roof Cutaway)
+           ========================================================================= */
+
+        // -------------------------------------------------------------------------
+        // 1. ARCHITECTURAL DATA FOR THE 6 VITRINE CATEGORY GALLERIES
+        // -------------------------------------------------------------------------
+        const MUSEUM_DATA = {
+            entrance: {
+                id: 'entrance',
+                shortName: 'ورودی نمایشگاه',
+                title: 'ورودی نمایشگاه مجتمع علوم پزشکی شیراز',
+                school: 'محوطه ورودی • روبه‌روی پوستر اصلی نمایشگاه',
+                accentHex: '#f97316'
+            },
+            rotunda: {
+                id: 'rotunda',
+                shortName: 'تالار مرکزی',
+                title: 'تالار مرکزی و گنبد شیشه‌ای موزه',
+                school: 'میدانگاه مشترک ۶ تالار تخصصی',
+                accentHex: '#f59e0b'
+            },
+            rooms: [
+                {
+                    id: 'room-1',
+                    sector: 1, // 45 deg
+                    shortName: 'پزشکی و زیست',
+                    title: 'تالار پزشکی و زیست',
+                    school: 'گالری حیات، سلامت و علوم زیستی',
+                    themeName: 'گالری مروارید و زمرد',
+                    accentHex: '#10b981',
+                    accentNum: 0x10b981,
+                    wallColor: 0xf4f7f5,
+                    featureWallColor: 0x0f3d33,
+                    floorType: 'marble',
+                    lightColor: 0xd1fae5,
+                    heroType: 'medicalBio',
+                    wallTags: ['زیست‌شناسی و ژنتیک', 'علوم پزشکی و سلامت', 'اکوسیستم و طبیعت', 'زیست‌فناوری نوین']
+                },
+                {
+                    id: 'room-2',
+                    sector: 2, // 90 deg
+                    shortName: 'هوش مصنوعی',
+                    title: 'تالار هوش مصنوعی',
+                    school: 'گالری شبکه‌های عصبی و دستیاران هوشمند',
+                    themeName: 'پاویون آینده و سایان',
+                    accentHex: '#06b6d4',
+                    accentNum: 0x06b6d4,
+                    wallColor: 0x162032,
+                    featureWallColor: 0x090f1d,
+                    floorType: 'slate',
+                    lightColor: 0xcffafe,
+                    heroType: 'ai',
+                    wallTags: ['یادگیری ماشین', 'بینایی کامپیوتر', 'دستیارهای هوشمند', 'پردازش زبان طبیعی']
+                },
+                {
+                    id: 'room-3',
+                    sector: 3, // 135 deg
+                    shortName: 'کدنویسی',
+                    title: 'تالار کدنویسی',
+                    school: 'گالری نرم‌افزار، وب و الگوریتم',
+                    themeName: 'گالری مینیمال گرافیتی',
+                    accentHex: '#6366f1',
+                    accentNum: 0x6366f1,
+                    wallColor: 0x1e2436,
+                    featureWallColor: 0x111526,
+                    floorType: 'graphite',
+                    lightColor: 0xe0e7ff,
+                    heroType: 'coding',
+                    wallTags: ['توسعه وب و اپ', 'الگوریتم و منطق', 'بازی‌سازی و گرافیک', 'امنیت و رمزنگاری']
+                },
+                {
+                    id: 'room-4',
+                    sector: 5, // 225 deg
+                    shortName: 'فنی و مهندسی',
+                    title: 'تالار فنی و مهندسی',
+                    school: 'گالری مکانیک، الکترونیک و سازه',
+                    themeName: 'موزه طراحی صنعتی',
+                    accentHex: '#f97316',
+                    accentNum: 0xf97316,
+                    wallColor: 0x262930,
+                    featureWallColor: 0x18181b,
+                    floorType: 'industrial',
+                    lightColor: 0xffedd5,
+                    heroType: 'engineering',
+                    wallTags: ['الکترونیک و سخت‌افزار', 'مکانیک و رباتیک', 'معماری و سازه', 'انرژی‌های نو']
+                },
+                {
+                    id: 'room-5',
+                    sector: 6, // 270 deg
+                    shortName: 'علمی و پژوهشی',
+                    title: 'تالار علمی و پژوهشی',
+                    school: 'گالری فیزیک، شیمی و اکتشافات علمی',
+                    themeName: 'پاویون علوم پایه و نجوم',
+                    accentHex: '#a855f7',
+                    accentNum: 0xa855f7,
+                    wallColor: 0xf3f1f8,
+                    featureWallColor: 0x2e1065,
+                    floorType: 'terrazzo',
+                    lightColor: 0xf3e8ff,
+                    heroType: 'research',
+                    wallTags: ['فیزیک و نجوم', 'شیمی و مواد', 'پژوهش و آزمایشگاه', 'ریاضیات کاربردی']
+                },
+                {
+                    id: 'room-6',
+                    sector: 7, // 315 deg
+                    shortName: 'هنر و طراحی',
+                    title: 'تالار هنر و طراحی',
+                    school: 'گالری هنرهای تجسمی، صنایع‌دستی و خلاقیت',
+                    themeName: 'گالری هنر مدرن شیراز',
+                    accentHex: '#eab308',
+                    accentNum: 0xeab308,
+                    wallColor: 0xf9f5ee,
+                    featureWallColor: 0x3b2f2f,
+                    floorType: 'herringbone',
+                    lightColor: 0xfef3c7,
+                    heroType: 'artDesign',
+                    wallTags: ['نقاشی و تصویرسازی', 'طراحی و گرافیک', 'حجم و صنایع‌دستی', 'عکاسی و هنر دیجیتال']
+                }
+            ]
+        };
+
+        // -------------------------------------------------------------------------
+        // 2. GLOBAL ENGINE, INFINITE WINGS & SEATING STATE
+        // -------------------------------------------------------------------------
+        const APOTHEM = 14.5;          // Distance from Rotunda center to flat octagon walls
+        const BAY_LEN = 18.0;          // Length of each modular gallery bay (extensible infinitely)
+        const ROOM_W = 10.8;           // Interior width of each gallery wing
+        const ROOM_H = 7.4;            // Ceiling height of each gallery wing
+        const ROTUNDA_H = 9.2;         // Wall height before dome base
+        const ARCH_W = 4.6;            // Doorway opening width
+        const ARCH_H = 5.1;            // Doorway opening height
+        const WALL_T = 0.64;           // Front portal wall thickness (APOTHEM - 0.32 to APOTHEM + 0.32)
+
+        let scene, camera, renderer;
+        let clock = new THREE.Clock();
+
+        // Scene Objects & Dynamic Registries
+        let infiniteGroundMesh;
+        let animatedObjects = [];
+        let interactiveBenches = [];   // All benches in Rotunda & Infinite Bays
+        let benchHitboxes = [];        // Meshes used for raycast clicking to sit
+        let wingStates = {};           // Map of roomId -> modular infinite wing state
+        let floorTextureCache = {};    // Cached floor textures for fast infinite bay generation
+
+        // Navigation Mode (Starts Directly in Walk Mode at Exterior Entrance!)
+        let mode = 'walk';             // 'walk' | 'orbit'
+        let activeLocationId = 'entrance';
+        let currentWingId = null;
+
+        // First-Person Walk & Seated State
+        const EYE_HEIGHT = 1.72;
+        const SEAT_EYE_HEIGHT = 1.16;
+        // Start outside front entrance looking straight at the exhibition entrance poster!
+        let walkPos = new THREE.Vector3(0, EYE_HEIGHT, APOTHEM + 13.0);
+        let walkYaw = 0;               // Facing -Z toward the entrance poster & archway
+        let walkPitch = 0.08;          // Slightly lifted to admire the grand entrance poster & glass dome
+        let keysPressed = {};
+        let touchMove = { forward: false, backward: false, left: false, right: false };
+
+        // Bench Sitting State
+        let seatedBench = null;        // Currently occupied bench data object, or null
+        let nearbyBench = null;        // Closest bench within interaction radius
+        let seatCamLerp = new THREE.Vector3();
+
+        // Orbit Overview Camera State
+        let orbitTarget = new THREE.Vector3(0, 2.2, 0);
+        let desiredOrbitTarget = new THREE.Vector3(0, 2.2, 0);
+        let orbitSpherical = { radius: 46, phi: 1.02, theta: 0.42 };
+        let desiredOrbitSpherical = { radius: 46, phi: 1.02, theta: 0.42 };
+
+        // Pointer / Touch / Raycast State
+        let isPointerDown = false;
+        let pointerButton = 0;
+        let pointerDownPos = { x: 0, y: 0 };
+        let lastPointerPos = { x: 0, y: 0 };
+        let pinchStartDist = 0;
+        let pinchStartRadius = 46;
+        let toastTimeout = null;
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+
+        // -------------------------------------------------------------------------
+        // 3. PROCEDURAL CANVAS TEXTURES (CRISP PERSIAN TYPOGRAPHY & MATERIALS)
+        // -------------------------------------------------------------------------
+        function getFloorTexture(type) {
+            if (floorTextureCache[type]) return floorTextureCache[type];
+
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            if (type === 'rotundaMarble') {
+                ctx.fillStyle = '#efe9de';
+                ctx.fillRect(0, 0, 512, 512);
+                ctx.strokeStyle = 'rgba(180, 165, 140, 0.24)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i < 24; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(Math.random() * 512, 0);
+                    ctx.bezierCurveTo(Math.random() * 512, 170, Math.random() * 512, 340, Math.random() * 512, 512);
+                    ctx.stroke();
+                }
+                ctx.strokeStyle = 'rgba(160, 145, 120, 0.2)';
+                ctx.lineWidth = 2;
+                for (let x = 0; x <= 512; x += 128) {
+                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, x); ctx.lineTo(512, x); ctx.stroke();
+                }
+            } else if (type === 'marble') {
+                ctx.fillStyle = '#f5f8f7';
+                ctx.fillRect(0, 0, 512, 512);
+                ctx.strokeStyle = 'rgba(16, 185, 129, 0.14)';
+                ctx.lineWidth = 3;
+                for (let i = 0; i < 18; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, Math.random() * 512);
+                    ctx.bezierCurveTo(180, Math.random() * 512, 340, Math.random() * 512, 512, Math.random() * 512);
+                    ctx.stroke();
+                }
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i <= 512; i += 128) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+                }
+            } else if (type === 'slate') {
+                ctx.fillStyle = '#111827';
+                ctx.fillRect(0, 0, 512, 512);
+                for (let y = 0; y < 512; y += 128) {
+                    for (let x = 0; x < 512; x += 128) {
+                        ctx.fillStyle = ((x + y) / 128) % 2 === 0 ? '#152033' : '#111a2b';
+                        ctx.fillRect(x + 2, y + 2, 124, 124);
+                    }
+                }
+                ctx.strokeStyle = 'rgba(6, 182, 212, 0.25)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i <= 512; i += 128) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+                }
+            } else if (type === 'graphite') {
+                ctx.fillStyle = '#1d2230';
+                ctx.fillRect(0, 0, 512, 512);
+                for (let i = 0; i < 1600; i++) {
+                    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
+                    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+                }
+                ctx.strokeStyle = 'rgba(99, 102, 241, 0.22)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i <= 512; i += 128) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+                }
+            } else if (type === 'industrial') {
+                ctx.fillStyle = '#25282f';
+                ctx.fillRect(0, 0, 512, 512);
+                ctx.strokeStyle = 'rgba(249, 115, 22, 0.22)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i <= 512; i += 128) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+                }
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+                ctx.lineWidth = 1;
+                for (let i = 64; i < 512; i += 128) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+                }
+            } else if (type === 'terrazzo') {
+                ctx.fillStyle = '#f2eef7';
+                ctx.fillRect(0, 0, 512, 512);
+                const speckles = ['#a855f7', '#6366f1', '#d8b4fe', '#64748b', '#e2e8f0', '#c084fc'];
+                for (let i = 0; i < 650; i++) {
+                    ctx.fillStyle = speckles[Math.floor(Math.random() * speckles.length)];
+                    ctx.globalAlpha = 0.35 + Math.random() * 0.45;
+                    const rx = Math.random() * 512;
+                    const ry = Math.random() * 512;
+                    ctx.save();
+                    ctx.translate(rx, ry);
+                    ctx.rotate(Math.random() * Math.PI);
+                    ctx.fillRect(-4, -3, 4 + Math.random() * 7, 3 + Math.random() * 6);
+                    ctx.restore();
+                }
+                ctx.globalAlpha = 1;
+            } else if (type === 'herringbone') {
+                ctx.fillStyle = '#7c5334';
+                ctx.fillRect(0, 0, 512, 512);
+                const shades = ['#8c603e', '#744c2e', '#9a6b46', '#6b4528'];
+                const step = 64;
+                for (let y = -64; y < 576; y += step) {
+                    for (let x = -64; x < 576; x += step) {
+                        ctx.fillStyle = shades[(Math.abs(x + y) / step) % shades.length];
+                        ctx.fillRect(x + 2, y + 2, step - 3, step / 2 - 2);
+                        ctx.fillStyle = shades[(Math.abs(x + y + 64) / step) % shades.length];
+                        ctx.fillRect(x + 2, y + step / 2 + 1, step - 3, step / 2 - 2);
+                    }
+                }
+            } else if (type === 'plazaStone') {
+                ctx.fillStyle = '#e5dfd4';
+                ctx.fillRect(0, 0, 512, 512);
+                ctx.strokeStyle = 'rgba(120, 113, 108, 0.25)';
+                ctx.lineWidth = 3;
+                for (let i = 0; i <= 512; i += 128) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+                }
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(type === 'rotundaMarble' ? 4 : 3, type === 'rotundaMarble' ? 4 : 5);
+            tex.encoding = THREE.sRGBEncoding;
+            floorTextureCache[type] = tex;
+            return tex;
+        }
+
+        function createSignTexture(title, subtitle, accentHex, darkBg = true) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            const grad = ctx.createLinearGradient(0, 0, 1024, 256);
+            if (darkBg) {
+                grad.addColorStop(0, '#0f172a');
+                grad.addColorStop(1, '#1e293b');
+            } else {
+                grad.addColorStop(0, '#ffffff');
+                grad.addColorStop(1, '#f1f5f9');
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 1024, 256);
+
+            ctx.fillStyle = accentHex;
+            ctx.fillRect(0, 0, 1024, 14);
+            ctx.strokeStyle = accentHex;
+            ctx.lineWidth = 6;
+            ctx.strokeRect(14, 22, 996, 220);
+
+            ctx.direction = 'rtl';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            ctx.fillStyle = darkBg ? '#ffffff' : '#0f172a';
+            ctx.font = '800 54px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText(title, 512, 110);
+
+            ctx.fillStyle = darkBg ? '#cbd5e1' : '#475569';
+            ctx.font = '500 30px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText(subtitle, 512, 184);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createEntranceBannerTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1400;
+            canvas.height = 380;
+            const ctx = canvas.getContext('2d');
+
+            // Rich Architectural Dark Navy & Warm Orange Glow Gradient
+            const bg = ctx.createLinearGradient(0, 0, 1400, 380);
+            bg.addColorStop(0, '#0b1120');
+            bg.addColorStop(0.5, '#151f38');
+            bg.addColorStop(1, '#0b1120');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, 1400, 380);
+
+            // Subtle Decorative Orbits
+            ctx.save();
+            ctx.strokeStyle = 'rgba(249, 115, 22, 0.25)';
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(160, 190, 130, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(1240, 190, 130, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+
+            // Outer Gold/Orange Frame
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(0, 0, 1400, 16);
+            ctx.fillRect(0, 364, 1400, 16);
+            ctx.strokeStyle = 'rgba(249, 115, 22, 0.7)';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(20, 26, 1360, 328);
+
+            ctx.direction = 'rtl';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Top Pill Badge
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.18)';
+            ctx.fillRect(460, 52, 480, 48);
+            ctx.strokeStyle = '#f97316';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(460, 52, 480, 48);
+            ctx.fillStyle = '#fdba74';
+            ctx.font = '700 26px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText('نمایشگاه دانش‌آموزی فصلی • سامانه ویترین', 700, 77);
+
+            // Main Exhibition Title
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 68px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText('نمایشگاه مجتمع علوم پزشکی شیراز', 700, 182);
+
+            // Subtitle & 6 Categories Strip
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '500 32px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText('پزشکی و زیست  •  هوش مصنوعی  •  کدنویسی  •  فنی و مهندسی  •  علمی و پژوهشی  •  هنر و طراحی', 700, 286);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createEntranceTotemPosterTexture(isLeft) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 960;
+            const ctx = canvas.getContext('2d');
+
+            const grad = ctx.createLinearGradient(0, 0, 0, 960);
+            grad.addColorStop(0, '#0f172a');
+            grad.addColorStop(1, '#1e293b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 960);
+
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(0, 0, 512, 18);
+            ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(18, 28, 476, 908);
+
+            // Emblem Graphic
+            ctx.save();
+            ctx.strokeStyle = '#f97316';
+            ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(256, 210, 92, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = '#14b8a6';
+            ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.arc(256, 210, 62, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath(); ctx.arc(256, 210, 22, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+
+            ctx.direction = 'rtl';
+            ctx.textAlign = 'center';
+
+            ctx.fillStyle = '#fdba74';
+            ctx.font = '700 28px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText(isLeft ? 'خوش آمدید' : 'راهنمای تالارها', 256, 360);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 40px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText('نمایشگاه پژوهشی', 256, 430);
+            ctx.fillText('علوم پزشکی شیراز', 256, 488);
+
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(110, 535, 292, 4);
+
+            const lines = isLeft
+                ? ['آثار و پروژه‌های برگزیده', 'کودکستان، ابتدایی و متوسطه', 'معماری موزه‌ای ۶ تالار', 'فضای باز با امتداد بی‌نهایت']
+                : ['۱. پزشکی و زیست', '۲. هوش مصنوعی', '۳. کدنویسی', '۴. فنی و مهندسی', '۵. علمی و پژوهشی', '۶. هنر و طراحی'];
+
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = isLeft ? '500 28px Vazirmatn, Tahoma, sans-serif' : '600 28px Vazirmatn, Tahoma, sans-serif';
+            lines.forEach((line, idx) => {
+                ctx.fillText(line, 256, 600 + idx * 52);
+            });
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createGalleryPosterTexture(tagTitle, bayLabel, accentHex, seed, isDarkRoom) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 640;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = isDarkRoom ? '#0f172a' : '#f8fafc';
+            ctx.fillRect(0, 0, 512, 640);
+
+            ctx.save();
+            ctx.globalAlpha = 0.22;
+            ctx.fillStyle = accentHex;
+            ctx.beginPath();
+            ctx.arc(256, 240, 125 + (seed % 3) * 18, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            ctx.strokeStyle = accentHex;
+            ctx.lineWidth = 4;
+            for (let i = 0; i < 4; i++) {
+                ctx.beginPath();
+                ctx.arc(256, 240, 55 + i * 30, (seed + i) * 0.45, (seed + i) * 0.45 + Math.PI * 1.35);
+                ctx.stroke();
+            }
+
+            ctx.strokeStyle = isDarkRoom ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.18)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(28, 28, 456, 584);
+
+            ctx.fillStyle = accentHex;
+            ctx.fillRect(64, 455, 384, 5);
+
+            ctx.direction = 'rtl';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = isDarkRoom ? '#f8fafc' : '#0f172a';
+            ctx.font = '700 34px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText(tagTitle, 256, 518);
+
+            ctx.fillStyle = isDarkRoom ? '#94a3b8' : '#64748b';
+            ctx.font = '500 22px Vazirmatn, Tahoma, sans-serif';
+            ctx.fillText(bayLabel, 256, 568);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        // -------------------------------------------------------------------------
+        // 4. INTERACTIVE MUSEUM BENCH & SCULPTURE BUILDERS
+        // -------------------------------------------------------------------------
+        function createInteractiveBench(parent, localPos, localRotY, label) {
+            const g = new THREE.Group();
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b6240, roughness: 0.48, metalness: 0.06 });
+            const cushionMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.05 });
+            const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.72 });
+
+            // Base Wooden Plinth + Comfortable Museum Cushion Top
+            const seatBase = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.12, 0.78), woodMat);
+            seatBase.position.y = 0.44;
+            seatBase.castShadow = true;
+            seatBase.receiveShadow = true;
+
+            const cushion = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.09, 0.68), cushionMat);
+            cushion.position.y = 0.54;
+            cushion.castShadow = true;
+
+            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.62), legMat);
+            legL.position.set(-0.96, 0.21, 0);
+            const legR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.62), legMat);
+            legR.position.set(0.96, 0.21, 0);
+
+            // Subtle Front Brass Indicator Strip (Marks Front / Sitting Side +Z)
+            const brassTrim = new THREE.Mesh(
+                new THREE.BoxGeometry(2.2, 0.03, 0.04),
+                new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.25 })
+            );
+            brassTrim.position.set(0, 0.44, 0.4);
+
+            // Raycast Click Hitbox
+            const hitbox = new THREE.Mesh(
+                new THREE.BoxGeometry(2.65, 0.9, 1.05),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            hitbox.position.y = 0.48;
+
+            g.add(seatBase, cushion, legL, legR, brassTrim, hitbox);
+            g.position.copy(localPos);
+            g.rotation.y = localRotY;
+            parent.add(g);
+
+            const benchRecord = {
+                group: g,
+                label: label || 'نیمکت موزه',
+                getWorldSeatData: () => {
+                    g.updateWorldMatrix(true, false);
+                    const seatWorld = g.localToWorld(new THREE.Vector3(0, SEAT_EYE_HEIGHT, 0.05));
+                    const frontWorld = g.localToWorld(new THREE.Vector3(0, 0, 1.25));
+                    const standWorld = g.localToWorld(new THREE.Vector3(0, EYE_HEIGHT, 1.25));
+                    const fx = frontWorld.x - seatWorld.x;
+                    const fz = frontWorld.z - seatWorld.z;
+                    const facingYaw = Math.atan2(-fx, -fz);
+                    return { seatWorld, standWorld, facingYaw };
+                }
+            };
+
+            hitbox.userData.benchRecord = benchRecord;
+            interactiveBenches.push(benchRecord);
+            benchHitboxes.push(hitbox);
+            return benchRecord;
+        }
+
+        function buildHeroSculpture(type, accentNum) {
+            const g = new THREE.Group();
+            const matAccent = new THREE.MeshStandardMaterial({
+                color: accentNum, metalness: 0.55, roughness: 0.22,
+                emissive: accentNum, emissiveIntensity: 0.28
+            });
+            const matGold = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.85, roughness: 0.2 });
+            const matWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.25, roughness: 0.25 });
+            const matSteel = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.78, roughness: 0.25 });
+
+            if (type === 'medicalBio') {
+                for (let i = 0; i < 16; i++) {
+                    const y = 0.22 + i * 0.17;
+                    const a = i * 0.52;
+                    const r = 0.6;
+                    const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), matAccent);
+                    s1.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+                    const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), matGold);
+                    s2.position.set(-Math.cos(a) * r, y, -Math.sin(a) * r);
+                    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, r * 2, 8), matWhite);
+                    bar.position.set(0, y, 0);
+                    bar.rotation.z = Math.PI / 2;
+                    bar.rotation.y = -a;
+                    g.add(s1, s2, bar);
+                }
+                const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.035, 12, 48), matAccent);
+                halo.rotation.x = Math.PI / 2;
+                halo.position.y = 1.5;
+                g.add(halo);
+            } else if (type === 'ai') {
+                const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), matAccent);
+                innerCore.position.y = 1.55;
+                const cortex = new THREE.Mesh(
+                    new THREE.IcosahedronGeometry(0.88, 1),
+                    new THREE.MeshStandardMaterial({ color: accentNum, wireframe: true, emissive: accentNum, emissiveIntensity: 0.65 })
+                );
+                cortex.position.y = 1.55;
+                const orbit1 = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.035, 12, 48), matWhite);
+                orbit1.position.y = 1.55;
+                orbit1.rotation.x = Math.PI / 3;
+                const orbit2 = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.035, 12, 48), matAccent);
+                orbit2.position.y = 1.55;
+                orbit2.rotation.y = Math.PI / 3;
+                g.add(innerCore, cortex, orbit1, orbit2);
+                animatedObjects.push({ obj: cortex, type: 'spin', speedX: 0.35, speedY: 0.55 });
+                animatedObjects.push({ obj: orbit1, type: 'spin', speedX: -0.4, speedY: 0.3 });
+            } else if (type === 'coding') {
+                const outerCube = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.35, 1.35, 1.35),
+                    new THREE.MeshStandardMaterial({ color: accentNum, wireframe: true, emissive: accentNum, emissiveIntensity: 0.6 })
+                );
+                outerCube.position.y = 1.55;
+                const midCube = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.84), matSteel);
+                midCube.position.y = 1.55;
+                midCube.rotation.set(0.6, 0.7, 0.3);
+                const innerCube = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), matAccent);
+                innerCube.position.y = 1.55;
+                g.add(outerCube, midCube, innerCube);
+                [[-0.9, 0.85, 0], [0.9, 2.25, 0], [0, 1.55, 0.95], [0, 1.55, -0.95]].forEach(([nx, ny, nz]) => {
+                    const node = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), matWhite);
+                    node.position.set(nx, ny, nz);
+                    g.add(node);
+                });
+                animatedObjects.push({ obj: outerCube, type: 'spin', speedX: 0.25, speedY: 0.45 });
+                animatedObjects.push({ obj: midCube, type: 'spin', speedX: -0.45, speedY: -0.35 });
+            } else if (type === 'engineering') {
+                const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 2.4, 14), matSteel);
+                shaft.position.y = 1.25;
+                g.add(shaft);
+                [0.65, 1.35, 2.05].forEach((gy, idx) => {
+                    const rad = [0.92, 0.68, 0.48][idx];
+                    const gearGroup = new THREE.Group();
+                    gearGroup.position.y = gy;
+                    const wheel = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.08, 12, 32), idx === 1 ? matAccent : matGold);
+                    wheel.rotation.x = Math.PI / 2;
+                    gearGroup.add(wheel);
+                    const teethCount = 12 - idx * 2;
+                    for (let t = 0; t < teethCount; t++) {
+                        const ta = (t / teethCount) * Math.PI * 2;
+                        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.22), idx === 1 ? matWhite : matSteel);
+                        tooth.position.set(Math.cos(ta) * (rad + 0.08), 0, Math.sin(ta) * (rad + 0.08));
+                        tooth.rotation.y = -ta;
+                        gearGroup.add(tooth);
+                    }
+                    g.add(gearGroup);
+                    animatedObjects.push({ obj: gearGroup, type: 'spinY', speed: idx % 2 === 0 ? 0.65 : -0.85 });
+                });
+            } else if (type === 'research') {
+                const nucleus = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 1), matAccent);
+                nucleus.position.y = 1.55;
+                g.add(nucleus);
+                [
+                    { r: 0.82, rotX: 0.9, rotZ: 0.2, speed: 1.15, color: 0x38bdf8 },
+                    { r: 1.12, rotX: -0.8, rotZ: 0.7, speed: -0.85, color: 0xeab308 },
+                    { r: 1.38, rotX: 0.35, rotZ: -0.9, speed: 0.6, color: 0xf43f5e }
+                ].forEach(o => {
+                    const ringPivot = new THREE.Group();
+                    ringPivot.position.y = 1.55;
+                    ringPivot.rotation.set(o.rotX, 0, o.rotZ);
+                    const ring = new THREE.Mesh(new THREE.TorusGeometry(o.r, 0.025, 10, 48), matGold);
+                    ring.rotation.x = Math.PI / 2;
+                    const orb = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.13, 16, 16),
+                        new THREE.MeshStandardMaterial({ color: o.color, emissive: o.color, emissiveIntensity: 0.35, roughness: 0.25 })
+                    );
+                    orb.position.x = o.r;
+                    ringPivot.add(ring, orb);
+                    g.add(ringPivot);
+                    animatedObjects.push({ obj: ringPivot, type: 'spinY', speed: o.speed });
+                });
+            } else if (type === 'artDesign') {
+                const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.055, 16, 48), matGold);
+                const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.05, 16, 48), matAccent);
+                const r3 = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.045, 16, 48), matWhite);
+                const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), matAccent);
+                r1.position.y = r2.position.y = r3.position.y = core.position.y = 1.52;
+                r2.rotation.x = Math.PI / 3;
+                r3.rotation.y = Math.PI / 4;
+                g.add(r1, r2, r3, core);
+                animatedObjects.push({ obj: r1, type: 'spin', speedX: 0.35, speedY: 0.6 });
+                animatedObjects.push({ obj: r2, type: 'spin', speedX: -0.5, speedY: 0.4 });
+                animatedObjects.push({ obj: r3, type: 'spin', speedX: 0.7, speedY: -0.5 });
+            }
+
+            animatedObjects.push({ obj: g, type: 'spinY', speed: 0.25 });
+            return g;
+        }
+
+        function buildShirazCypress(scale = 1.0) {
+            const g = new THREE.Group();
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.12, 0.18, 1.3, 10),
+                new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 })
+            );
+            trunk.position.y = 0.65;
+            trunk.castShadow = true;
+
+            const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1e5638, roughness: 0.85 });
+            const foliageMat2 = new THREE.MeshStandardMaterial({ color: 0x266a44, roughness: 0.85 });
+            const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.8, 12), foliageMat);
+            c1.position.y = 2.4; c1.castShadow = true;
+            const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.76, 2.5, 12), foliageMat2);
+            c2.position.y = 3.7; c2.castShadow = true;
+            const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.48, 2.0, 12), foliageMat);
+            c3.position.y = 4.85; c3.castShadow = true;
+
+            g.add(trunk, c1, c2, c3);
+            g.scale.setScalar(scale);
+            return g;
+        }
+
+        // -------------------------------------------------------------------------
+        // 5. PRECISION ARCHITECTURAL BUILDERS (ZERO OVERLAP / ZERO Z-FIGHTING)
+        // -------------------------------------------------------------------------
+        function buildCentralRotunda() {
+            const rotundaGroup = new THREE.Group();
+            // EXACT circumradius so flat octagonal sides terminate precisely at APOTHEM (no overlap with wings!)
+            const outerR = APOTHEM / Math.cos(Math.PI / 8);
+
+            // 1. Exact Octagonal Marble Floor (Top surface strictly at y = 0.0)
+            const floorGeo = new THREE.CylinderGeometry(outerR, outerR, 0.24, 8);
+            floorGeo.rotateY(Math.PI / 8);
+            const floor = new THREE.Mesh(
+                floorGeo,
+                new THREE.MeshStandardMaterial({
+                    map: getFloorTexture('rotundaMarble'),
+                    roughness: 0.24,
+                    metalness: 0.08
+                })
+            );
+            floor.position.y = -0.12;
+            floor.receiveShadow = true;
+            rotundaGroup.add(floor);
+
+            // Inlaid Brass Architectural Rings (Raised cleanly above y = 0.0)
+            [4.5, 9.5, 13.2].forEach((r, idx) => {
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(r, r + (idx === 1 ? 0.22 : 0.12), 48),
+                    new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.78, roughness: 0.26, side: THREE.DoubleSide })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.y = 0.015;
+                rotundaGroup.add(ring);
+            });
+
+            // 2. Central Reflection Pool & Kinetic Monument
+            const poolCurb = new THREE.Mesh(
+                new THREE.CylinderGeometry(3.55, 3.8, 0.42, 36),
+                new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 })
+            );
+            poolCurb.position.y = 0.21;
+            poolCurb.receiveShadow = true;
+            rotundaGroup.add(poolCurb);
+
+            const water = new THREE.Mesh(
+                new THREE.CircleGeometry(3.25, 36),
+                new THREE.MeshStandardMaterial({
+                    color: 0x0ea5e9, metalness: 0.85, roughness: 0.08,
+                    emissive: 0x0369a1, emissiveIntensity: 0.18
+                })
+            );
+            water.rotation.x = -Math.PI / 2;
+            water.position.y = 0.43;
+            rotundaGroup.add(water);
+
+            const plinth = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.1, 1.35, 1.35, 24),
+                new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.25 })
+            );
+            plinth.position.y = 0.85;
+            plinth.castShadow = true;
+            rotundaGroup.add(plinth);
+
+            const monument = new THREE.Group();
+            monument.position.y = 2.9;
+            const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.88, roughness: 0.18 });
+            const orangeCoreMat = new THREE.MeshStandardMaterial({
+                color: 0xf97316, emissive: 0xf97316, emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.2
+            });
+            const outerGyro = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.06, 16, 56), goldMat);
+            const innerGyro = new THREE.Mesh(
+                new THREE.TorusGeometry(1.02, 0.05, 16, 48),
+                new THREE.MeshStandardMaterial({ color: 0x14b8a6, metalness: 0.7, roughness: 0.2 })
+            );
+            innerGyro.rotation.x = Math.PI / 3;
+            const centerGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), orangeCoreMat);
+            monument.add(outerGyro, innerGyro, centerGem);
+            rotundaGroup.add(monument);
+
+            animatedObjects.push({ obj: outerGyro, type: 'spin', speedX: 0.22, speedY: 0.4 });
+            animatedObjects.push({ obj: innerGyro, type: 'spin', speedX: -0.35, speedY: 0.3 });
+            animatedObjects.push({ obj: monument, type: 'spinY', speed: 0.16 });
+
+            // 3. Eight Fluted Corner Columns
+            const colMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.35, metalness: 0.05 });
+            const capMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.72, roughness: 0.25 });
+            for (let i = 0; i < 8; i++) {
+                const cornerAngle = (i + 0.5) * (Math.PI / 4);
+                const cx = Math.sin(cornerAngle) * outerR;
+                const cz = Math.cos(cornerAngle) * outerR;
+
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, ROTUNDA_H, 16), colMat);
+                col.position.set(cx, ROTUNDA_H / 2, cz);
+                col.castShadow = true;
+                col.receiveShadow = true;
+
+                const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.66, 0.52, 16), capMat);
+                cap.position.set(cx, ROTUNDA_H - 0.24, cz);
+                rotundaGroup.add(col, cap);
+            }
+
+            // 4. Four Interactive Museum Benches Facing the Central Reflection Pool
+            [0.5, 2.5, 4.5, 6.5].forEach(idx => {
+                const a = idx * (Math.PI / 4);
+                createInteractiveBench(
+                    rotundaGroup,
+                    new THREE.Vector3(Math.sin(a) * 6.9, 0, Math.cos(a) * 6.9),
+                    a + Math.PI, // Local +Z faces inward toward central reflection pool!
+                    'نیمکت تالار مرکزی'
+                );
+            });
+
+            // 5. Grand Entrance Portal (+Z) & Panoramic Conservatory (-Z)
+            buildEntrancePortal(rotundaGroup);
+            buildPanoramicConservatory(rotundaGroup);
+
+            // 6. Permanent Ribbed Glass Museum Dome
+            const domeDrum = new THREE.Mesh(
+                new THREE.CylinderGeometry(outerR + 0.08, outerR + 0.08, 1.2, 8, 1, true),
+                new THREE.MeshStandardMaterial({ color: 0xeae4d8, roughness: 0.4, side: THREE.DoubleSide })
+            );
+            domeDrum.rotation.y = Math.PI / 8;
+            domeDrum.position.y = ROTUNDA_H + 0.6;
+            rotundaGroup.add(domeDrum);
+
+            const domeGlass = new THREE.Mesh(
+                new THREE.SphereGeometry(outerR - 0.3, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2.25),
+                new THREE.MeshStandardMaterial({
+                    color: 0xdbeafe, transparent: true, opacity: 0.26,
+                    roughness: 0.08, metalness: 0.15, side: THREE.DoubleSide, depthWrite: false
+                })
+            );
+            domeGlass.position.y = ROTUNDA_H + 0.5;
+            rotundaGroup.add(domeGlass);
+
+            const ribMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.3 });
+            for (let i = 0; i < 8; i++) {
+                const rib = new THREE.Mesh(
+                    new THREE.TorusGeometry(outerR - 0.25, 0.14, 8, 32, Math.PI / 2.25),
+                    ribMat
+                );
+                rib.position.y = ROTUNDA_H + 0.5;
+                rib.rotation.y = i * (Math.PI / 4);
+                rotundaGroup.add(rib);
+            }
+
+            const oculus = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.25, 12, 32), capMat);
+            oculus.rotation.x = Math.PI / 2;
+            oculus.position.y = ROTUNDA_H + 14.3;
+            rotundaGroup.add(oculus);
+
+            scene.add(rotundaGroup);
+        }
+
+        function buildEntrancePortal(parent) {
+            const g = new THREE.Group();
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.45 });
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.62, roughness: 0.28 });
+            const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.78, roughness: 0.25 });
+            const zWall = APOTHEM;
+            const entArchW = 5.2;
+            const entArchH = 5.2;
+
+            // Non-Overlapping Entrance Piers (Strictly y: 0 -> 5.2, z: APOTHEM - 0.32 -> APOTHEM + 0.32)
+            const pierW = (11.2 - entArchW) / 2;
+            const leftPier = new THREE.Mesh(new THREE.BoxGeometry(pierW, entArchH, WALL_T), wallMat);
+            leftPier.position.set(-(entArchW / 2 + pierW / 2), entArchH / 2, zWall);
+            const rightPier = new THREE.Mesh(new THREE.BoxGeometry(pierW, entArchH, WALL_T), wallMat);
+            rightPier.position.set(entArchW / 2 + pierW / 2, entArchH / 2, zWall);
+
+            // Non-Overlapping Upper Header (Strictly y: 5.2 -> ROTUNDA_H)
+            const headerH = ROTUNDA_H - entArchH;
+            const lintel = new THREE.Mesh(new THREE.BoxGeometry(11.2, headerH, WALL_T), wallMat);
+            lintel.position.set(0, entArchH + headerH / 2, zWall);
+
+            // Clean Raised Brass/Stone Doorway Threshold Strip (Zero Z-Fighting!)
+            const threshold = new THREE.Mesh(new THREE.BoxGeometry(entArchW + 0.16, 0.024, WALL_T + 0.08), brassMat);
+            threshold.position.set(0, 0.012, zWall);
+
+            // Ceremonial Exterior Approach Walkway (Starts strictly AFTER zWall + 0.02 so zero overlap!)
+            const walkwayLen = 17.5;
+            const walkway = new THREE.Mesh(
+                new THREE.BoxGeometry(12.4, 0.22, walkwayLen),
+                new THREE.MeshStandardMaterial({
+                    map: getFloorTexture('plazaStone'),
+                    roughness: 0.55
+                })
+            );
+            walkway.position.set(0, -0.11, zWall + 0.02 + walkwayLen / 2);
+            walkway.receiveShadow = true;
+
+            // Modern Entrance Canopy Projecting Outward (+Z)
+            const canopyDepth = 5.2;
+            const canopy = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.42, canopyDepth), frameMat);
+            canopy.position.set(0, entArchH + 0.21, zWall + WALL_T / 2 + canopyDepth / 2);
+            canopy.castShadow = true;
+
+            // Canopy Columns
+            [-4.6, 4.6].forEach(cx => {
+                const c = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, entArchH, 16), wallMat);
+                c.position.set(cx, entArchH / 2, zWall + WALL_T / 2 + canopyDepth - 0.55);
+                c.castShadow = true;
+                g.add(c);
+            });
+
+            // UNOBSTRUCTED GRAND ENTRANCE EXHIBITION POSTER BILLBOARD Mounted Right Above the Canopy Front!
+            const bannerBoard = new THREE.Mesh(new THREE.BoxGeometry(9.8, 2.65, 0.24), frameMat);
+            bannerBoard.position.set(0, entArchH + 1.75, zWall + WALL_T / 2 + canopyDepth - 0.1);
+            bannerBoard.castShadow = true;
+
+            const bannerTex = createEntranceBannerTexture();
+            const bannerFront = new THREE.Mesh(
+                new THREE.PlaneGeometry(9.5, 2.45),
+                new THREE.MeshBasicMaterial({ map: bannerTex })
+            );
+            bannerFront.position.set(0, entArchH + 1.75, zWall + WALL_T / 2 + canopyDepth + 0.04);
+
+            // Two Eye-Level Standing Exhibition Entrance Poster Totems Flanking the Approach Walkway
+            [-4.15, 4.15].forEach((tx, idx) => {
+                const totemGroup = new THREE.Group();
+                totemGroup.position.set(tx, 0, zWall + 8.0);
+                totemGroup.rotation.y = idx === 0 ? 0.22 : -0.22;
+
+                const base = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.18, 0.65), frameMat);
+                base.position.y = 0.09;
+                const body = new THREE.Mesh(new THREE.BoxGeometry(1.58, 2.95, 0.16), frameMat);
+                body.position.y = 1.65;
+                body.castShadow = true;
+
+                const posterFace = new THREE.Mesh(
+                    new THREE.PlaneGeometry(1.46, 2.75),
+                    new THREE.MeshBasicMaterial({ map: createEntranceTotemPosterTexture(idx === 0) })
+                );
+                posterFace.position.set(0, 1.65, 0.09);
+
+                totemGroup.add(base, body, posterFace);
+                g.add(totemGroup);
+            });
+
+            // Two Welcome Benches on the Exterior Entrance Plaza
+            createInteractiveBench(g, new THREE.Vector3(-4.8, 0, zWall + 12.2), Math.PI / 2, 'نیمکت ورودی نمایشگاه');
+            createInteractiveBench(g, new THREE.Vector3(4.8, 0, zWall + 12.2), -Math.PI / 2, 'نیمکت ورودی نمایشگاه');
+
+            g.add(leftPier, rightPier, lintel, threshold, walkway, canopy, bannerBoard, bannerFront);
+            parent.add(g);
+        }
+
+        function buildPanoramicConservatory(parent) {
+            const g = new THREE.Group();
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.45 });
+            const mullionMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.3 });
+            const glassMat = new THREE.MeshStandardMaterial({
+                color: 0xdbeafe, transparent: true, opacity: 0.22, roughness: 0.06, depthWrite: false
+            });
+            const zWall = -APOTHEM;
+
+            // Non-overlapping piers, curb, and header
+            const pierW = 2.0;
+            const winW = 7.6;
+            const pL = new THREE.Mesh(new THREE.BoxGeometry(pierW, ROTUNDA_H, WALL_T), wallMat);
+            pL.position.set(-(winW / 2 + pierW / 2), ROTUNDA_H / 2, zWall);
+            const pR = new THREE.Mesh(new THREE.BoxGeometry(pierW, ROTUNDA_H, WALL_T), wallMat);
+            pR.position.set(winW / 2 + pierW / 2, ROTUNDA_H / 2, zWall);
+
+            const headerH = 1.8;
+            const curbH = 0.55;
+            const header = new THREE.Mesh(new THREE.BoxGeometry(winW, headerH, WALL_T), wallMat);
+            header.position.set(0, ROTUNDA_H - headerH / 2, zWall);
+            const baseCurb = new THREE.Mesh(new THREE.BoxGeometry(winW, curbH, WALL_T), wallMat);
+            baseCurb.position.set(0, curbH / 2, zWall);
+
+            const glassH = ROTUNDA_H - headerH - curbH;
+            const glass = new THREE.Mesh(new THREE.BoxGeometry(winW, glassH, 0.1), glassMat);
+            glass.position.set(0, curbH + glassH / 2, zWall);
+            g.add(pL, pR, header, baseCurb, glass);
+
+            [-2.5, 0, 2.5].forEach(mx => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, glassH, 0.18), mullionMat);
+                m.position.set(mx, curbH + glassH / 2, zWall);
+                g.add(m);
+            });
+            [3.2, 5.6].forEach(my => {
+                const h = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.1, 0.18), mullionMat);
+                h.position.set(0, my, zWall);
+                g.add(h);
+            });
+
+            const vistaSign = new THREE.Mesh(
+                new THREE.PlaneGeometry(7.0, 1.45),
+                new THREE.MeshBasicMaterial({
+                    map: createSignTexture('آثار و پروژه‌های برگزیده', 'کودکستان، ابتدایی و متوسطه • نمایشگاه فصلی ویترین', '#f97316', true)
+                })
+            );
+            vistaSign.position.set(0, ROTUNDA_H - headerH / 2, zWall + WALL_T / 2 + 0.03);
+            g.add(vistaSign);
+
+            // Shiraz Cypress Garden Outside the Panoramic Glass
+            const planter = new THREE.Mesh(
+                new THREE.CylinderGeometry(4.4, 4.7, 0.4, 28),
+                new THREE.MeshStandardMaterial({ color: 0xf1ece3, roughness: 0.7 })
+            );
+            planter.position.set(0, 0.12, zWall - 6.8);
+            const lawn = new THREE.Mesh(
+                new THREE.CylinderGeometry(4.0, 4.0, 0.44, 28),
+                new THREE.MeshStandardMaterial({ color: 0x2f6b47, roughness: 0.9 })
+            );
+            lawn.position.set(0, 0.14, zWall - 6.8);
+            g.add(planter, lawn);
+
+            const cCenter = buildShirazCypress(1.45); cCenter.position.set(0, 0.3, zWall - 6.8);
+            const cLeft = buildShirazCypress(1.0); cLeft.position.set(-2.2, 0.3, zWall - 5.6);
+            const cRight = buildShirazCypress(1.05); cRight.position.set(2.2, 0.3, zWall - 5.6);
+            g.add(cCenter, cLeft, cRight);
+
+            parent.add(g);
+        }
+
+        // -------------------------------------------------------------------------
+        // 6. INFINITE MODULAR GALLERY WING ARCHITECTURE
+        // -------------------------------------------------------------------------
+        function initCategoryGalleryWing(room) {
+            const wing = new THREE.Group();
+            const angle = room.sector * (Math.PI / 4);
+            wing.rotation.y = angle;
+
+            const isDarkRoom = ['slate', 'graphite', 'industrial'].includes(room.floorType);
+            const wallMat = new THREE.MeshStandardMaterial({ color: room.wallColor, roughness: 0.65 });
+            const featureMat = new THREE.MeshStandardMaterial({ color: room.featureWallColor, roughness: 0.48 });
+            const accentMat = new THREE.MeshStandardMaterial({
+                color: room.accentNum, metalness: 0.55, roughness: 0.25,
+                emissive: room.accentNum, emissiveIntensity: 0.32
+            });
+            const darkFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.6 });
+            const glassMat = new THREE.MeshStandardMaterial({
+                color: 0xdbeafe, transparent: true, opacity: 0.2, roughness: 0.08, depthWrite: false
+            });
+            const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.78, roughness: 0.26 });
+
+            const zStart = APOTHEM;
+            const halfW = ROOM_W / 2;
+
+            // 1. NON-OVERLAPPING Front Archway Wall Facing Rotunda (Strictly z: APOTHEM - 0.32 .. APOTHEM + 0.32)
+            // Piers strictly y: 0 -> ARCH_H, Header strictly y: ARCH_H -> ROTUNDA_H (Zero coplanar overlap!)
+            const pierW = (ROOM_W + 0.4 - ARCH_W) / 2;
+            const pierL = new THREE.Mesh(new THREE.BoxGeometry(pierW, ARCH_H, WALL_T), wallMat);
+            pierL.position.set(-(ARCH_W / 2 + pierW / 2), ARCH_H / 2, zStart);
+            const pierR = new THREE.Mesh(new THREE.BoxGeometry(pierW, ARCH_H, WALL_T), wallMat);
+            pierR.position.set(ARCH_W / 2 + pierW / 2, ARCH_H / 2, zStart);
+
+            const headerH = ROTUNDA_H - ARCH_H;
+            const archHeader = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W + 0.4, headerH, WALL_T), wallMat);
+            archHeader.position.set(0, ARCH_H + headerH / 2, zStart);
+
+            // Clean Doorway Threshold Strip (Eliminates ALL Floor Z-fighting at Doorways!)
+            const threshold = new THREE.Mesh(new THREE.BoxGeometry(ARCH_W + 0.14, 0.024, WALL_T + 0.08), brassMat);
+            threshold.position.set(0, 0.012, zStart);
+
+            // Glowing Accent Trim Bar Mounted Cleanly on Archway Soffit
+            const trimBar = new THREE.Mesh(new THREE.BoxGeometry(ARCH_W, 0.1, WALL_T + 0.06), accentMat);
+            trimBar.position.set(0, ARCH_H - 0.05, zStart);
+
+            // Portal Title Sign Facing Into the Central Rotunda
+            const portalSign = new THREE.Mesh(
+                new THREE.PlaneGeometry(5.6, 1.42),
+                new THREE.MeshBasicMaterial({ map: createSignTexture(room.title, room.school, room.accentHex, true) })
+            );
+            portalSign.position.set(0, 6.55, zStart - WALL_T / 2 - 0.03);
+            portalSign.rotation.y = Math.PI;
+
+            wing.add(pierL, pierR, archHeader, threshold, trimBar, portalSign);
+
+            // 2. Movable End-Cap Group (Shifts Forward Infinitely Whenever a New Bay Is Added!)
+            const endCapGroup = new THREE.Group();
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W + 0.9, ROOM_H, 0.52), featureMat);
+            backWall.position.set(0, ROOM_H / 2, APOTHEM + BAY_LEN + 0.26);
+            backWall.receiveShadow = true;
+
+            const backSign = new THREE.Mesh(
+                new THREE.PlaneGeometry(5.8, 1.45),
+                new THREE.MeshBasicMaterial({ map: createSignTexture(room.title, 'فضای باز با قابلیت امتداد بی‌نهایت', room.accentHex, true) })
+            );
+            backSign.position.set(0, 5.1, APOTHEM + BAY_LEN - 0.03);
+            backSign.rotation.y = Math.PI;
+
+            endCapGroup.add(backWall, backSign);
+            wing.add(endCapGroup);
+
+            // 3. Single Dynamic Corridor Light (Follows Player Smoothly Along Infinite Length for 60 FPS!)
+            const corridorLight = new THREE.PointLight(room.lightColor, isDarkRoom ? 1.25 : 0.85, 28, 1.5);
+            corridorLight.position.set(0, ROOM_H - 1.1, APOTHEM + BAY_LEN / 2);
+            wing.add(corridorLight);
+
+            scene.add(wing);
+
+            // Register Modular State for Infinite Expansion
+            const ws = {
+                room,
+                wing,
+                endCapGroup,
+                corridorLight,
+                segments: 0,
+                angle,
+                dirX: Math.sin(angle),
+                dirZ: Math.cos(angle),
+                tanX: Math.cos(angle),
+                tanZ: -Math.sin(angle),
+                isDarkRoom,
+                materials: { wallMat, featureMat, accentMat, darkFrameMat, glassMat, brassMat }
+            };
+            wingStates[room.id] = ws;
+
+            // Build Initial Bay (Segment 0)
+            appendWingBay(room.id, true);
+        }
+
+        function appendWingBay(roomId, isInitial = false) {
+            const ws = wingStates[roomId];
+            if (!ws) return;
+
+            const k = ws.segments; // 0, 1, 2, ... ∞
+            const room = ws.room;
+            const { wallMat, accentMat, darkFrameMat, glassMat, brassMat } = ws.materials;
+            const halfW = ROOM_W / 2;
+
+            // Bay Z boundaries: strictly non-overlapping with previous bay or rotunda wall!
+            const bayZStart = APOTHEM + k * BAY_LEN;
+            const bayZEnd = APOTHEM + (k + 1) * BAY_LEN;
+            const floorStart = k === 0 ? bayZStart + 0.02 : bayZStart + 0.01;
+            const floorLen = bayZEnd - floorStart;
+            const floorMidZ = floorStart + floorLen / 2;
+
+            // Walls start strictly after front portal wall on Bay 0, or exact bay start on Bay k >= 1
+            const wallStart = k === 0 ? bayZStart + WALL_T / 2 : bayZStart;
+            const wallLen = bayZEnd - wallStart;
+            const wallMidZ = wallStart + wallLen / 2;
+
+            const bayGroup = new THREE.Group();
+
+            // 1. Clean Non-Overlapping Floor Slab
+            const floor = new THREE.Mesh(
+                new THREE.BoxGeometry(ROOM_W + 0.4, 0.24, floorLen),
+                new THREE.MeshStandardMaterial({
+                    map: getFloorTexture(room.floorType),
+                    roughness: ws.isDarkRoom ? 0.3 : 0.22,
+                    metalness: ws.isDarkRoom ? 0.18 : 0.08
+                })
+            );
+            floor.position.set(0, -0.12, floorMidZ);
+            floor.receiveShadow = true;
+            bayGroup.add(floor);
+
+            // 2. Architectural Rib Archway & Brass Floor Seam Between Consecutive Infinite Bays
+            if (k > 0) {
+                const seamStrip = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, 0.018, 0.14), brassMat);
+                seamStrip.position.set(0, 0.009, bayZStart);
+                bayGroup.add(seamStrip);
+
+                const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.42, ROOM_H, 0.48), wallMat);
+                ribL.position.set(-halfW + 0.21, ROOM_H / 2, bayZStart);
+                const ribR = new THREE.Mesh(new THREE.BoxGeometry(0.42, ROOM_H, 0.48), wallMat);
+                ribR.position.set(halfW - 0.21, ROOM_H / 2, bayZStart);
+                const ribTop = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 0.84, 0.55, 0.48), wallMat);
+                ribTop.position.set(0, ROOM_H - 0.275, bayZStart);
+                const ribGlow = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 0.9, 0.08, 0.14), accentMat);
+                ribGlow.position.set(0, ROOM_H - 0.58, bayZStart);
+                bayGroup.add(ribL, ribR, ribTop, ribGlow);
+            }
+
+            // 3. Side Walls with Tall Windows & Framed Thematic Art Panels
+            const winLen = 5.2;
+            const segLen = (wallLen - winLen) / 2;
+
+            [-1, 1].forEach(side => {
+                const wallX = side * (halfW + 0.225);
+
+                const frontSeg = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, segLen), wallMat);
+                frontSeg.position.set(wallX, ROOM_H / 2, wallStart + segLen / 2);
+
+                const backSeg = new THREE.Mesh(new THREE.BoxGeometry(0.45, ROOM_H, segLen), wallMat);
+                backSeg.position.set(wallX, ROOM_H / 2, bayZEnd - segLen / 2);
+
+                const winTop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, winLen), wallMat);
+                winTop.position.set(wallX, ROOM_H - 0.7, wallMidZ);
+
+                const winBot = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, winLen), wallMat);
+                winBot.position.set(wallX, 0.425, wallMidZ);
+
+                const winGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, ROOM_H - 2.25, winLen), glassMat);
+                winGlass.position.set(wallX, 0.85 + (ROOM_H - 2.25) / 2, wallMidZ);
+
+                bayGroup.add(frontSeg, backSeg, winTop, winBot, winGlass);
+
+                // Linear Ceiling Accent Strip
+                const coveStrip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, wallLen - 0.2), accentMat);
+                coveStrip.position.set(side * (halfW - 0.04), ROOM_H - 0.12, wallMidZ);
+                bayGroup.add(coveStrip);
+
+                // 2 Clean Framed Thematic Wall Panels per Side Wall
+                [0, 1].forEach(idx => {
+                    const pIdx = (side === -1 ? 0 : 2) + idx;
+                    const tagTitle = room.wallTags[(pIdx + k) % room.wallTags.length];
+                    const pz = idx === 0 ? wallStart + segLen / 2 : bayZEnd - segLen / 2;
+
+                    const posterTex = createGalleryPosterTexture(
+                        tagTitle,
+                        `${room.title} • بخش ${k + 1}`,
+                        room.accentHex,
+                        room.sector + pIdx + k * 3,
+                        ws.isDarkRoom
+                    );
+                    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.35, 1.85), darkFrameMat);
+                    frame.position.set(side * (halfW - 0.06), 3.35, pz);
+
+                    const art = new THREE.Mesh(
+                        new THREE.PlaneGeometry(1.65, 2.1),
+                        new THREE.MeshBasicMaterial({ map: posterTex })
+                    );
+                    art.position.set(side * (halfW - 0.12), 3.35, pz);
+                    art.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+                    bayGroup.add(frame, art);
+                });
+            });
+
+            // 4. Permanent Ceiling & Skylight Bay (Non-overlapping with Arch Header)
+            const roofSlabL = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.34, wallLen), wallMat);
+            roofSlabL.position.set(-(halfW - 1.45), ROOM_H + 0.17, wallMidZ);
+            const roofSlabR = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.34, wallLen), wallMat);
+            roofSlabR.position.set(halfW - 1.45, ROOM_H + 0.17, wallMidZ);
+            const skylight = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 6.0, 0.1, wallLen - 0.4), glassMat);
+            skylight.position.set(0, ROOM_H + 0.24, wallMidZ);
+            bayGroup.add(roofSlabL, roofSlabR, skylight);
+
+            // 5. Centerpiece Hero Sculpture on Bay 0 + Interactive Benches in Every Bay!
+            if (k === 0) {
+                const heroZ = bayZStart + BAY_LEN / 2;
+                const heroPlinth = new THREE.Mesh(
+                    new THREE.CylinderGeometry(1.45, 1.65, 1.0, 28),
+                    new THREE.MeshStandardMaterial({ color: ws.isDarkRoom ? 0x1e293b : 0xf8fafc, roughness: 0.25 })
+                );
+                heroPlinth.position.set(0, 0.5, heroZ);
+                heroPlinth.castShadow = true;
+                heroPlinth.receiveShadow = true;
+
+                const heroRing = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.045, 12, 40), accentMat);
+                heroRing.rotation.x = Math.PI / 2;
+                heroRing.position.set(0, 1.0, heroZ);
+
+                const heroSculpture = buildHeroSculpture(room.heroType, room.accentNum);
+                heroSculpture.position.set(0, 1.05, heroZ);
+                bayGroup.add(heroPlinth, heroRing, heroSculpture);
+            }
+
+            // Two Interactive Resting Benches per Bay (One on Left Wall, One on Right Wall Facing the Corridor!)
+            createInteractiveBench(
+                bayGroup,
+                new THREE.Vector3(-(halfW - 0.85), 0, wallMidZ),
+                Math.PI / 2,
+                `نیمکت ${room.shortName} (بخش ${k + 1})`
+            );
+            createInteractiveBench(
+                bayGroup,
+                new THREE.Vector3(halfW - 0.85, 0, wallMidZ),
+                -Math.PI / 2,
+                `نیمکت ${room.shortName} (بخش ${k + 1})`
+            );
+
+            ws.wing.add(bayGroup);
+            ws.segments = k + 1;
+
+            // Shift the Movable Back Feature Wall Forward to the New End of the Wing!
+            ws.endCapGroup.position.z = (ws.segments - 1) * BAY_LEN;
+
+            if (!isInitial) {
+                showToast(`${room.title} به بخش ${ws.segments} (${ws.segments * BAY_LEN} متر) امتداد یافت`);
+                updateExtendButtonUI();
+            }
+        }
+
+        function buildExteriorEnvironment() {
+            // Large Ground Plane that Follows Camera XZ so Exterior Never Ends During Infinite Walk!
+            infiniteGroundMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(3200, 3200),
+                new THREE.MeshStandardMaterial({ color: 0x3f5e46, roughness: 0.94 })
+            );
+            infiniteGroundMesh.rotation.x = -Math.PI / 2;
+            infiniteGroundMesh.position.y = -0.26;
+            infiniteGroundMesh.receiveShadow = true;
+            scene.add(infiniteGroundMesh);
+
+            // Circular Architectural Stone Plaza Surrounding the Central Rotunda
+            const plaza = new THREE.Mesh(
+                new THREE.CylinderGeometry(36, 36.5, 0.12, 48),
+                new THREE.MeshStandardMaterial({ color: 0xd6d3cd, roughness: 0.82 })
+            );
+            plaza.position.y = -0.18;
+            plaza.receiveShadow = true;
+            scene.add(plaza);
+
+            // Shiraz Cypress Courtyard Gardens in the 8 Wedges Around the Rotunda
+            for (let i = 0; i < 8; i++) {
+                const wedgeAngle = (i + 0.5) * (Math.PI / 4);
+                const dist = 24.5;
+                const gx = Math.sin(wedgeAngle) * dist;
+                const gz = Math.cos(wedgeAngle) * dist;
+
+                const planter = new THREE.Mesh(
+                    new THREE.CylinderGeometry(3.1, 3.3, 0.34, 20),
+                    new THREE.MeshStandardMaterial({ color: 0xe6e1d8, roughness: 0.75 })
+                );
+                planter.position.set(gx, 0.0, gz);
+                const lawn = new THREE.Mesh(
+                    new THREE.CylinderGeometry(2.75, 2.75, 0.36, 20),
+                    new THREE.MeshStandardMaterial({ color: 0x2f6b47, roughness: 0.9 })
+                );
+                lawn.position.set(gx, 0.02, gz);
+                scene.add(planter, lawn);
+
+                const treeMain = buildShirazCypress(1.15);
+                treeMain.position.set(gx, 0.18, gz);
+                scene.add(treeMain);
+            }
+
+            // Cypress Trees Lining the Ceremonial Entrance Approach Walkway
+            [-7.4, 7.4].forEach(ex => {
+                [21.5, 27.5].forEach(ez => {
+                    const tree = buildShirazCypress(1.05);
+                    tree.position.set(ex, -0.12, ez);
+                    scene.add(tree);
+                });
+            });
+        }
+
+        // -------------------------------------------------------------------------
+        // 7. BRIGHT MUSEUM DAYLIGHT LIGHTING
+        // -------------------------------------------------------------------------
+        function setupDaylightLighting() {
+            scene.background = new THREE.Color(0xdbeafe);
+            scene.fog = new THREE.FogExp2(0xdbeafe, 0.0042);
+
+            const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x64748b, 0.96);
+            scene.add(hemiLight);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.38);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.12);
+            sunLight.position.set(30, 52, 28);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 5;
+            sunLight.shadow.camera.far = 140;
+            const d = 46;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            const centralLight = new THREE.PointLight(0xfff7ed, 0.72, 30, 1.4);
+            centralLight.position.set(0, 7.2, 0);
+            scene.add(centralLight);
+        }
+
+        // -------------------------------------------------------------------------
+        // 8. COLLISION, AUTO-INFINITE EXTENSION & BENCH SEATING LOGIC
+        // -------------------------------------------------------------------------
+        function isWalkablePosition(x, z) {
+            const distFromCenter = Math.hypot(x, z);
+
+            // Keep outside the central reflection pool
+            if (distFromCenter < 4.15) return false;
+
+            // Inside the Central Octagonal Rotunda
+            const insideOctagon =
+                Math.abs(x) <= APOTHEM - 0.85 &&
+                Math.abs(z) <= APOTHEM - 0.85 &&
+                (Math.abs(x) + Math.abs(z)) * Math.SQRT1_2 <= APOTHEM - 0.85;
+            if (insideOctagon) return true;
+
+            // Exterior Ceremonial Entrance Approach & Doorway Throat (Sector 0, +Z)
+            if (z >= APOTHEM - 1.2 && z <= APOTHEM + 1.0 && Math.abs(x) <= 2.35) {
+                return true;
+            }
+            if (z > APOTHEM + 1.0 && z <= APOTHEM + 16.8 && Math.abs(x) <= 5.8) {
+                // Avoid canopy columns & poster totems
+                if (Math.hypot(x - 4.6, z - (APOTHEM + 4.95)) < 0.75) return false;
+                if (Math.hypot(x + 4.6, z - (APOTHEM + 4.95)) < 0.75) return false;
+                if (Math.hypot(x - 4.15, z - (APOTHEM + 8.0)) < 1.05) return false;
+                if (Math.hypot(x + 4.15, z - (APOTHEM + 8.0)) < 1.05) return false;
+                return true;
+            }
+
+            // All 6 Infinite Gallery Wings (Dynamic length = segments * BAY_LEN)
+            for (const room of MUSEUM_DATA.rooms) {
+                const ws = wingStates[room.id];
+                const d = x * ws.dirX + z * ws.dirZ;
+                const t = x * ws.tanX + z * ws.tanZ;
+                const totalWingLen = ws.segments * BAY_LEN;
+
+                // Archway Throat
+                if (d >= APOTHEM - 1.2 && d <= APOTHEM + 0.9 && Math.abs(t) <= 2.05) {
+                    return true;
+                }
+                // Wing Interior (Up to Dynamic Infinite Length!)
+                if (d > APOTHEM + 0.9 && d <= APOTHEM + totalWingLen - 1.0 && Math.abs(t) <= ROOM_W / 2 - 0.65) {
+                    // Avoid Bay 0 Hero Pedestal
+                    const distHero = Math.hypot(t, d - (APOTHEM + BAY_LEN / 2));
+                    if (distHero < 2.0) return false;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        function detectPlayerZoneAndInfiniteExtend() {
+            if (mode !== 'walk') return;
+
+            const x = walkPos.x;
+            const z = walkPos.z;
+            let detectedId = 'rotunda';
+            let detectedWing = null;
+
+            if (z > APOTHEM + 0.6 && Math.abs(x) <= 6.5) {
+                detectedId = 'entrance';
+            } else {
+                for (const room of MUSEUM_DATA.rooms) {
+                    const ws = wingStates[room.id];
+                    const d = x * ws.dirX + z * ws.dirZ;
+                    const t = x * ws.tanX + z * ws.tanZ;
+                    if (d > APOTHEM + 0.4 && Math.abs(t) <= ROOM_W / 2 + 0.5) {
+                        detectedId = room.id;
+                        detectedWing = ws;
+
+                        // Keep the wing's dynamic corridor light smoothly following the player!
+                        ws.corridorLight.position.z = d;
+
+                        // AUTO-INFINITE EXTENSION: As player walks within 13m of the far wall, seamlessly append another bay!
+                        const currentEndD = APOTHEM + ws.segments * BAY_LEN;
+                        if (d > currentEndD - 13.5) {
+                            appendWingBay(room.id, false);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            currentWingId = detectedWing ? detectedWing.room.id : null;
+            if (detectedId !== activeLocationId) {
+                activeLocationId = detectedId;
+                updateActiveUI(detectedId);
+            }
+            updateExtendButtonUI();
+        }
+
+        function sitOnBench(benchRecord) {
+            if (!benchRecord) return;
+
+            if (mode !== 'walk') {
+                setViewMode('walk', false);
+            }
+
+            seatedBench = benchRecord;
+            const { seatWorld, facingYaw } = benchRecord.getWorldSeatData();
+            seatCamLerp.copy(walkPos);
+            walkPos.copy(seatWorld);
+            walkYaw = facingYaw;
+            walkPitch = 0.02;
+
+            updateBenchPromptUI();
+            showToast(`روی ${benchRecord.label} نشستید • برای بلند شدن کلید E یا حرکت را بزنید`);
+        }
+
+        function standUpFromBench() {
+            if (!seatedBench) return;
+            const { standWorld } = seatedBench.getWorldSeatData();
+            if (isWalkablePosition(standWorld.x, standWorld.z)) {
+                walkPos.copy(standWorld);
+            } else {
+                walkPos.y = EYE_HEIGHT;
+            }
+            seatedBench = null;
+            updateBenchPromptUI();
+        }
+
+        function checkNearbyBench() {
+            if (mode !== 'walk') {
+                nearbyBench = null;
+                updateBenchPromptUI();
+                return;
+            }
+
+            if (seatedBench) {
+                updateBenchPromptUI();
+                return;
+            }
+
+            let closest = null;
+            let closestDist = 3.1;
+
+            for (const b of interactiveBenches) {
+                const { seatWorld } = b.getWorldSeatData();
+                const dist = Math.hypot(walkPos.x - seatWorld.x, walkPos.z - seatWorld.z);
+                if (dist < closestDist) {
+                    closestDist = dist;
+                    closest = b;
+                }
+            }
+
+            if (closest !== nearbyBench) {
+                nearbyBench = closest;
+                updateBenchPromptUI();
+            }
+        }
+
+        function updateBenchPromptUI() {
+            const promptEl = document.getElementById('bench-prompt');
+            const labelEl = document.getElementById('bench-action-label');
+
+            if (seatedBench) {
+                promptEl.classList.remove('hidden');
+                labelEl.textContent = `بلند شدن از ${seatedBench.label} (E)`;
+            } else if (nearbyBench && mode === 'walk') {
+                promptEl.classList.remove('hidden');
+                labelEl.textContent = `نشستن روی ${nearbyBench.label} (E)`;
+            } else {
+                promptEl.classList.add('hidden');
+            }
+        }
+
+        // -------------------------------------------------------------------------
+        // 9. TELEPORTATION & UI CONTROLS
+        // -------------------------------------------------------------------------
+        function showToast(msg) {
+            const el = document.getElementById('toast-banner');
+            el.textContent = msg;
+            el.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                el.style.opacity = '0';
+            }, 2600);
+        }
+
+        function setViewMode(newMode, reTeleport = true) {
+            mode = newMode;
+            const btn = document.getElementById('btn-mode-toggle');
+            const label = document.getElementById('btn-mode-label');
+            const walkControls = document.getElementById('walk-controls');
+            const hint = document.getElementById('controls-hint');
+
+            if (mode === 'walk') {
+                btn.classList.remove('active');
+                label.textContent = 'نمای کلی';
+                walkControls.classList.remove('hidden');
+                walkControls.classList.add('flex');
+                hint.innerHTML = '<span>WASD / جهت‌ها: حرکت</span><span class="opacity-40">|</span><span>درگ ماوس: نگاه به اطراف</span><span class="opacity-40">|</span><span>کلیک روی نیمکت یا E: نشستن</span><span class="opacity-40">|</span><span>ادامه مسیر در تالار: امتداد بی‌نهایت</span>';
+                if (reTeleport) teleportToLocation(activeLocationId);
+            } else {
+                seatedBench = null;
+                updateBenchPromptUI();
+                btn.classList.add('active');
+                label.textContent = 'حالت قدم‌زنی';
+                walkControls.classList.add('hidden');
+                walkControls.classList.remove('flex');
+                hint.innerHTML = '<span>درگ ماوس: چرخش دوربین</span><span class="opacity-40">|</span><span>اسکرول: زوم</span><span class="opacity-40">|</span><span>کلیک راست + درگ: جابه‌جایی</span>';
+                if (reTeleport) teleportToLocation(activeLocationId);
+            }
+            updateExtendButtonUI();
+        }
+
+        function teleportToLocation(locId) {
+            seatedBench = null;
+            updateBenchPromptUI();
+            activeLocationId = locId;
+            currentWingId = MUSEUM_DATA.rooms.some(r => r.id === locId) ? locId : null;
+            updateActiveUI(locId);
+            updateExtendButtonUI();
+
+            if (locId === 'entrance') {
+                if (mode === 'walk') {
+                    walkPos.set(0, EYE_HEIGHT, APOTHEM + 13.0);
+                    walkYaw = 0;
+                    walkPitch = 0.08;
+                } else {
+                    desiredOrbitTarget.set(0, 3.2, APOTHEM + 4.5);
+                    desiredOrbitSpherical.radius = 28;
+                    desiredOrbitSpherical.phi = 1.18;
+                    desiredOrbitSpherical.theta = 0.25;
+                }
+                return;
+            }
+
+            if (locId === 'rotunda') {
+                if (mode === 'walk') {
+                    walkPos.set(0, EYE_HEIGHT, 9.6);
+                    walkYaw = 0;
+                    walkPitch = 0.04;
+                } else {
+                    desiredOrbitTarget.set(0, 2.2, 0);
+                    desiredOrbitSpherical.radius = 46;
+                    desiredOrbitSpherical.phi = 1.02;
+                    desiredOrbitSpherical.theta = 0.42;
+                }
+                return;
+            }
+
+            const ws = wingStates[locId];
+            if (!ws) return;
+
+            if (mode === 'walk') {
+                const entryDist = APOTHEM + 2.4;
+                walkPos.set(ws.dirX * entryDist, EYE_HEIGHT, ws.dirZ * entryDist);
+                walkYaw = ws.angle + Math.PI;
+                walkPitch = 0;
+            } else {
+                const midDist = APOTHEM + (ws.segments * BAY_LEN) / 2;
+                desiredOrbitTarget.set(ws.dirX * midDist, 2.5, ws.dirZ * midDist);
+                desiredOrbitSpherical.radius = Math.min(90, 22 + ws.segments * 8);
+                desiredOrbitSpherical.phi = 1.0;
+                desiredOrbitSpherical.theta = ws.angle + 0.55;
+            }
+        }
+
+        function updateExtendButtonUI() {
+            const btn = document.getElementById('btn-extend-wing');
+            const label = document.getElementById('btn-extend-label');
+            const targetId = currentWingId || (wingStates[activeLocationId] ? activeLocationId : null);
+
+            if (targetId && wingStates[targetId]) {
+                const ws = wingStates[targetId];
+                btn.classList.remove('hidden');
+                btn.classList.add('flex');
+                label.textContent = `امتداد تالار (بخش ${ws.segments} • ${ws.segments * BAY_LEN}م)`;
+                // Also keep subtitle synced with current length
+                document.getElementById('active-room-subtitle').textContent =
+                    `${ws.room.school} • طول فعلی: ${ws.segments * BAY_LEN} متر (بخش ${ws.segments})`;
+            } else {
+                btn.classList.add('hidden');
+                btn.classList.remove('flex');
+            }
+        }
+
+        function updateActiveUI(locId) {
+            const dot = document.getElementById('active-room-dot');
+            const title = document.getElementById('active-room-title');
+            const sub = document.getElementById('active-room-subtitle');
+
+            if (locId === 'entrance') {
+                dot.style.backgroundColor = MUSEUM_DATA.entrance.accentHex;
+                title.textContent = MUSEUM_DATA.entrance.title;
+                sub.textContent = MUSEUM_DATA.entrance.school;
+            } else if (locId === 'rotunda') {
+                dot.style.backgroundColor = MUSEUM_DATA.rotunda.accentHex;
+                title.textContent = MUSEUM_DATA.rotunda.title;
+                sub.textContent = MUSEUM_DATA.rotunda.school;
+            } else if (wingStates[locId]) {
+                const ws = wingStates[locId];
+                dot.style.backgroundColor = ws.room.accentHex;
+                title.textContent = ws.room.title;
+                sub.textContent = `${ws.room.school} • طول فعلی: ${ws.segments * BAY_LEN} متر (بخش ${ws.segments})`;
+            }
+
+            document.querySelectorAll('.teleport-pill').forEach(el => {
+                el.classList.toggle('active', el.dataset.loc === locId);
+            });
+        }
+
+        function buildUI() {
+            const bar = document.getElementById('teleport-bar');
+
+            const addPill = (id, label, colorHex, isActive) => {
+                const btn = document.createElement('button');
+                btn.className = `teleport-pill glass-btn ${isActive ? 'active' : ''} rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-100 whitespace-nowrap flex items-center gap-1.5 cursor-pointer shrink-0`;
+                btn.dataset.loc = id;
+                btn.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:${colorHex}"></span><span>${label}</span>`;
+                btn.addEventListener('click', () => teleportToLocation(id));
+                bar.appendChild(btn);
+            };
+
+            addPill('entrance', MUSEUM_DATA.entrance.shortName, MUSEUM_DATA.entrance.accentHex, true);
+            addPill('rotunda', MUSEUM_DATA.rotunda.shortName, MUSEUM_DATA.rotunda.accentHex, false);
+            MUSEUM_DATA.rooms.forEach(room => {
+                addPill(room.id, room.shortName, room.accentHex, false);
+            });
+
+            // Mode Toggle (Walk vs Overview)
+            document.getElementById('btn-mode-toggle').addEventListener('click', () => {
+                setViewMode(mode === 'walk' ? 'orbit' : 'walk', true);
+            });
+
+            // Manual Infinite Extend Button
+            document.getElementById('btn-extend-wing').addEventListener('click', () => {
+                const targetId = currentWingId || (wingStates[activeLocationId] ? activeLocationId : null);
+                if (targetId) {
+                    appendWingBay(targetId, false);
+                }
+            });
+
+            // Bench Sit / Stand Floating Button
+            document.getElementById('btn-bench-action').addEventListener('click', () => {
+                if (seatedBench) {
+                    standUpFromBench();
+                } else if (nearbyBench) {
+                    sitOnBench(nearbyBench);
+                }
+            });
+
+            // Touch D-Pad Events
+            document.querySelectorAll('.walk-pad-btn').forEach(btn => {
+                const dir = btn.dataset.dir;
+                const start = (e) => {
+                    e.preventDefault();
+                    if (seatedBench) standUpFromBench();
+                    touchMove[dir] = true;
+                };
+                const stop = (e) => { e.preventDefault(); touchMove[dir] = false; };
+                btn.addEventListener('mousedown', start);
+                btn.addEventListener('mouseup', stop);
+                btn.addEventListener('mouseleave', stop);
+                btn.addEventListener('touchstart', start, { passive: false });
+                btn.addEventListener('touchend', stop, { passive: false });
+                btn.addEventListener('touchcancel', stop, { passive: false });
+            });
+        }
+
+        // -------------------------------------------------------------------------
+        // 10. POINTER, TOUCH, KEYBOARD & BENCH CLICK INTERACTION
+        // -------------------------------------------------------------------------
+        function setupInputListeners() {
+            const dom = renderer.domElement;
+
+            dom.addEventListener('mousedown', (e) => {
+                isPointerDown = true;
+                pointerButton = e.button;
+                pointerDownPos = { x: e.clientX, y: e.clientY };
+                lastPointerPos = { x: e.clientX, y: e.clientY };
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!isPointerDown) return;
+                const dx = e.clientX - lastPointerPos.x;
+                const dy = e.clientY - lastPointerPos.y;
+                lastPointerPos = { x: e.clientX, y: e.clientY };
+
+                if (mode === 'orbit') {
+                    if (pointerButton === 2 || e.shiftKey) {
+                        const panSpeed = desiredOrbitSpherical.radius * 0.0016;
+                        const right = new THREE.Vector3(Math.cos(orbitSpherical.theta), 0, -Math.sin(orbitSpherical.theta));
+                        const forward = new THREE.Vector3(-Math.sin(orbitSpherical.theta), 0, -Math.cos(orbitSpherical.theta));
+                        desiredOrbitTarget.addScaledVector(right, -dx * panSpeed);
+                        desiredOrbitTarget.addScaledVector(forward, dy * panSpeed);
+                    } else {
+                        desiredOrbitSpherical.theta -= dx * 0.0065;
+                        desiredOrbitSpherical.phi = Math.max(0.18, Math.min(Math.PI / 2 - 0.06, desiredOrbitSpherical.phi - dy * 0.0065));
+                    }
+                } else {
+                    walkYaw -= dx * 0.0042;
+                    walkPitch = Math.max(-0.58, Math.min(0.68, walkPitch - dy * 0.0038));
+                }
+            });
+
+            window.addEventListener('mouseup', (e) => {
+                if (isPointerDown) {
+                    const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                    if (moveDist < 6) {
+                        handleCanvasTap(e.clientX, e.clientY);
+                    }
+                }
+                isPointerDown = false;
+            });
+
+            dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            dom.addEventListener('wheel', (e) => {
+                if (mode !== 'orbit') return;
+                e.preventDefault();
+                desiredOrbitSpherical.radius = Math.max(9, Math.min(180, desiredOrbitSpherical.radius + e.deltaY * 0.04));
+            }, { passive: false });
+
+            // Touch Controls
+            dom.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    isPointerDown = true;
+                    pointerDownPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                    lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                } else if (e.touches.length === 2) {
+                    isPointerDown = false;
+                    pinchStartDist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    pinchStartRadius = desiredOrbitSpherical.radius;
+                }
+            }, { passive: false });
+
+            dom.addEventListener('touchmove', (e) => {
+                if (e.touches.length === 1 && isPointerDown) {
+                    const dx = e.touches[0].clientX - lastPointerPos.x;
+                    const dy = e.touches[0].clientY - lastPointerPos.y;
+                    lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+
+                    if (mode === 'orbit') {
+                        desiredOrbitSpherical.theta -= dx * 0.0075;
+                        desiredOrbitSpherical.phi = Math.max(0.18, Math.min(Math.PI / 2 - 0.06, desiredOrbitSpherical.phi - dy * 0.0075));
+                    } else {
+                        walkYaw -= dx * 0.0052;
+                        walkPitch = Math.max(-0.58, Math.min(0.68, walkPitch - dy * 0.0045));
+                    }
+                } else if (e.touches.length === 2 && mode === 'orbit') {
+                    const dist = Math.hypot(
+                        e.touches[0].clientX - e.touches[1].clientX,
+                        e.touches[0].clientY - e.touches[1].clientY
+                    );
+                    if (pinchStartDist > 0) {
+                        desiredOrbitSpherical.radius = Math.max(9, Math.min(180, pinchStartRadius * (pinchStartDist / dist)));
+                    }
+                }
+            }, { passive: false });
+
+            dom.addEventListener('touchend', (e) => {
+                if (isPointerDown && e.changedTouches.length === 1) {
+                    const t = e.changedTouches[0];
+                    const moveDist = Math.hypot(t.clientX - pointerDownPos.x, t.clientY - pointerDownPos.y);
+                    if (moveDist < 8) {
+                        handleCanvasTap(t.clientX, t.clientY);
+                    }
+                }
+                isPointerDown = false;
+            });
+
+            // Keyboard Controls (WASD/Arrows + 'E' to Sit/Stand)
+            window.addEventListener('keydown', (e) => {
+                keysPressed[e.code] = true;
+
+                if (e.code === 'KeyE') {
+                    if (seatedBench) {
+                        standUpFromBench();
+                    } else if (nearbyBench) {
+                        sitOnBench(nearbyBench);
+                    }
+                } else if (seatedBench && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Escape'].includes(e.code)) {
+                    standUpFromBench();
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                keysPressed[e.code] = false;
+            });
+
+            window.addEventListener('resize', handleResize);
+        }
+
+        function handleCanvasTap(clientX, clientY) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(pointerNDC, camera);
+            const hits = raycaster.intersectObjects(benchHitboxes, false);
+            if (hits.length > 0 && hits[0].object.userData.benchRecord) {
+                const clickedBench = hits[0].object.userData.benchRecord;
+                if (seatedBench === clickedBench) {
+                    standUpFromBench();
+                } else {
+                    sitOnBench(clickedBench);
+                }
+            }
+        }
+
+        function handleResize() {
+            const container = document.getElementById('canvas-container');
+            const w = container.clientWidth || window.innerWidth;
+            const h = container.clientHeight || window.innerHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h, false);
+        }
+
+        // -------------------------------------------------------------------------
+        // 11. ANIMATION LOOP & ENGINE STARTUP
+        // -------------------------------------------------------------------------
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // 1. Animate Kinetic Sculptures
+            for (const item of animatedObjects) {
+                if (item.type === 'spinY') {
+                    item.obj.rotation.y += dt * item.speed;
+                } else if (item.type === 'spin') {
+                    item.obj.rotation.x += dt * item.speedX;
+                    item.obj.rotation.y += dt * item.speedY;
+                }
+            }
+
+            // 2. Camera Updates
+            if (mode === 'orbit') {
+                const lerpFactor = 1 - Math.exp(-7 * dt);
+                orbitTarget.lerp(desiredOrbitTarget, lerpFactor);
+                orbitSpherical.radius += (desiredOrbitSpherical.radius - orbitSpherical.radius) * lerpFactor;
+                orbitSpherical.phi += (desiredOrbitSpherical.phi - orbitSpherical.phi) * lerpFactor;
+                orbitSpherical.theta += (desiredOrbitSpherical.theta - orbitSpherical.theta) * lerpFactor;
+
+                const sinPhi = Math.sin(orbitSpherical.phi);
+                camera.position.set(
+                    orbitTarget.x + orbitSpherical.radius * sinPhi * Math.sin(orbitSpherical.theta),
+                    orbitTarget.y + orbitSpherical.radius * Math.cos(orbitSpherical.phi),
+                    orbitTarget.z + orbitSpherical.radius * sinPhi * Math.cos(orbitSpherical.theta)
+                );
+                camera.lookAt(orbitTarget);
+            } else {
+                if (!seatedBench) {
+                    const speed = 7.4 * dt;
+                    let moveFwd = 0;
+                    let moveSide = 0;
+
+                    if (keysPressed['KeyW'] || keysPressed['ArrowUp'] || touchMove.forward) moveFwd += 1;
+                    if (keysPressed['KeyS'] || keysPressed['ArrowDown'] || touchMove.backward) moveFwd -= 1;
+                    if (keysPressed['KeyD'] || keysPressed['ArrowRight'] || touchMove.right) moveSide += 1;
+                    if (keysPressed['KeyA'] || keysPressed['ArrowLeft'] || touchMove.left) moveSide -= 1;
+
+                    if (moveFwd !== 0 || moveSide !== 0) {
+                        const fwdX = -Math.sin(walkYaw);
+                        const fwdZ = -Math.cos(walkYaw);
+                        const rightX = Math.cos(walkYaw);
+                        const rightZ = -Math.sin(walkYaw);
+
+                        let dx = fwdX * moveFwd + rightX * moveSide;
+                        let dz = fwdZ * moveFwd + rightZ * moveSide;
+                        const len = Math.hypot(dx, dz);
+                        if (len > 0) {
+                            dx = (dx / len) * speed;
+                            dz = (dz / len) * speed;
+                        }
+
+                        const nextX = walkPos.x + dx;
+                        const nextZ = walkPos.z + dz;
+
+                        if (isWalkablePosition(nextX, nextZ)) {
+                            walkPos.x = nextX;
+                            walkPos.z = nextZ;
+                        } else if (isWalkablePosition(nextX, walkPos.z)) {
+                            walkPos.x = nextX;
+                        } else if (isWalkablePosition(walkPos.x, nextZ)) {
+                            walkPos.z = nextZ;
+                        }
+                    }
+
+                    camera.position.lerp(walkPos, 1 - Math.exp(-14 * dt));
+                } else {
+                    // Smooth ease into seated eye height
+                    seatCamLerp.lerp(walkPos, 1 - Math.exp(-9 * dt));
+                    camera.position.copy(seatCamLerp);
+                }
+
+                const lookTarget = new THREE.Vector3(
+                    camera.position.x - Math.sin(walkYaw) * Math.cos(walkPitch),
+                    camera.position.y + Math.sin(walkPitch),
+                    camera.position.z - Math.cos(walkYaw) * Math.cos(walkPitch)
+                );
+                camera.lookAt(lookTarget);
+
+                detectPlayerZoneAndInfiniteExtend();
+                checkNearbyBench();
+            }
+
+            // Keep exterior horizon ground centered beneath camera for true infinite extension
+            if (infiniteGroundMesh) {
+                infiniteGroundMesh.position.x = camera.position.x;
+                infiniteGroundMesh.position.z = camera.position.z;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function initMuseum() {
+            try {
+                const container = document.getElementById('canvas-container');
+                const width = container.clientWidth || window.innerWidth;
+                const height = container.clientHeight || window.innerHeight;
+
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(54, width / height, 0.2, 1600);
+                camera.position.copy(walkPos);
+
+                // Logarithmic Depth Buffer Prevents Any Z-Fighting Even at Infinite Corridor Distances
+                renderer = new THREE.WebGLRenderer({
+                    antialias: true,
+                    logarithmicDepthBuffer: true,
+                    powerPreference: 'high-performance'
+                });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                renderer.setSize(width, height, false);
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                renderer.outputEncoding = THREE.sRGBEncoding;
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.08;
+                container.appendChild(renderer.domElement);
+
+                setupDaylightLighting();
+                buildExteriorEnvironment();
+                buildCentralRotunda();
+
+                MUSEUM_DATA.rooms.forEach(room => {
+                    initCategoryGalleryWing(room);
+                });
+
+                buildUI();
+                setupInputListeners();
+                updateActiveUI('entrance');
+
+                const loader = document.getElementById('loading-overlay');
+                loader.style.opacity = '0';
+                setTimeout(() => {
+                    loader.style.display = 'none';
+                }, 460);
+
+                animate();
+            } catch (err) {
+                console.error('3D Museum Initialization Error:', err);
+                const status = document.getElementById('loading-status');
+                if (status) {
+                    status.textContent = 'خطا در بارگذاری محیط سه‌بعدی: ' + err.message;
+                    status.classList.add('text-rose-400');
+                }
+            }
+        }
+
+        window.onload = function () {
+            initMuseum();
+        };
+    </script>
+</body>
+</html>

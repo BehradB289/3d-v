@@ -1,0 +1,6 @@
+{
+  "name": "نمایشگاه سه‌بعدی مجتمع علوم پزشکی شیراز",
+  "description": "نمایشگاه سه‌بعدی پاییزی مجتمع علوم پزشکی شیراز با باران نرم، نورپردازی لطیف هماهنگ با ساعت ایران و ۶ تالار با قابلیت امتداد بی‌نهایت.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

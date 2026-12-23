@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getGeminiConfig } from '../config/geminiConfig';
 import {
+  AI_REQUEST_MAX_TOKENS,
+  AI_REQUEST_TEMPERATURE,
+  AI_REQUEST_TIMEOUT_MS,
   buildGeminiEndpoint,
+  buildOpenAIChatRequest,
   EXHIBITION_PROJECTS_DB,
   generateLocalPresenterReply,
 } from './presenterAI';
@@ -36,7 +41,45 @@ test('generateLocalPresenterReply lists projects in the hall when asked for over
   assert.ok(reply.includes('۲ پروژه'));
 });
 
-test('buildGeminiEndpoint constructs native Gemini and OpenAI-compatible URLs properly', () => {
+test('getGeminiConfig defaults cleanly to the dedicated OpenAI-compatible Shiraz gateway', () => {
+  const cfg = getGeminiConfig();
+  assert.equal(cfg.baseUrl, 'https://16-192-220-89.sslip.io/ai');
+  assert.equal(cfg.model, 'shiraz-exhibition-ai');
+  assert.equal(cfg.apiKey, 'shz-vitrine-2026-x9K4mP7qR2');
+  assert.equal(cfg.isConfigured, true);
+});
+
+test('buildGeminiEndpoint and buildOpenAIChatRequest construct exact OpenAI-compatible calls with 60s timeout', () => {
+  const dedicated = buildGeminiEndpoint(
+    'https://16-192-220-89.sslip.io/ai',
+    'shiraz-exhibition-ai',
+    'shz-vitrine-2026-x9K4mP7qR2'
+  );
+  assert.equal(dedicated.isOpenAICompat, true);
+  assert.equal(dedicated.url, 'https://16-192-220-89.sslip.io/ai/v1/chat/completions');
+
+  const req = buildOpenAIChatRequest(
+    'https://16-192-220-89.sslip.io/ai',
+    'shiraz-exhibition-ai',
+    'shz-vitrine-2026-x9K4mP7qR2',
+    'sys prompt',
+    [{ role: 'assistant', text: 'سلام!' }],
+    'پروژه میتراکس چیه؟'
+  );
+  assert.equal(req.url, 'https://16-192-220-89.sslip.io/ai/v1/chat/completions');
+  assert.equal(req.headers['Content-Type'], 'application/json');
+  assert.equal(req.headers.Authorization, 'Bearer shz-vitrine-2026-x9K4mP7qR2');
+  assert.equal(req.body.model, 'shiraz-exhibition-ai');
+  assert.equal(req.body.temperature, 0.65);
+  assert.equal(req.body.max_tokens, 550);
+  assert.equal(req.body.messages.length, 3);
+  assert.equal(req.body.messages[0].role, 'system');
+  assert.equal(req.body.messages[2].role, 'user');
+
+  assert.equal(AI_REQUEST_TIMEOUT_MS, 60_000);
+  assert.equal(AI_REQUEST_TEMPERATURE, 0.65);
+  assert.equal(AI_REQUEST_MAX_TOKENS, 550);
+
   const native = buildGeminiEndpoint(
     'https://generativelanguage.googleapis.com/v1beta',
     'gemini-helium',
@@ -44,10 +87,6 @@ test('buildGeminiEndpoint constructs native Gemini and OpenAI-compatible URLs pr
   );
   assert.equal(native.isOpenAICompat, false);
   assert.ok(native.url.includes('/models/gemini-helium:generateContent?key=secret-key'));
-
-  const compat = buildGeminiEndpoint('https://proxy.example.com/v1', 'gemini-helium', 'k');
-  assert.equal(compat.isOpenAICompat, true);
-  assert.equal(compat.url, 'https://proxy.example.com/v1/chat/completions');
 });
 
 test('all 6 halls have unique thematic VRM models and fun Persian names including اژدرخان in Art & Design', () => {

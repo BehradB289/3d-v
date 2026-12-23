@@ -39,9 +39,9 @@ jobs:
       - name: Build production bundle
         env:
           VITE_BASE_PATH: ./
-          VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
-          VITE_GEMINI_BASE_URL: ${{ secrets.VITE_GEMINI_BASE_URL }}
-          VITE_GEMINI_MODEL: ${{ secrets.VITE_GEMINI_MODEL }}
+          VITE_AI_BASE_URL: ${{ secrets.VITE_AI_BASE_URL }}
+          VITE_AI_API_KEY: ${{ secrets.VITE_AI_API_KEY }}
+          VITE_AI_MODEL: ${{ secrets.VITE_AI_MODEL }}
         run: npm run build
 
       - name: Upload GitHub Pages artifact

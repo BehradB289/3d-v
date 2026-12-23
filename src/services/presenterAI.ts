@@ -218,26 +218,75 @@ function buildSystemInstruction(roomId: string, db: ExhibitionProjectsDatabase):
   ].join('\n');
 }
 
+export const AI_REQUEST_TIMEOUT_MS = 60_000;
+export const AI_REQUEST_TEMPERATURE = 0.65;
+export const AI_REQUEST_MAX_TOKENS = 550;
+
 export function buildGeminiEndpoint(baseUrl: string, model: string, apiKey: string): {
   url: string;
   isOpenAICompat: boolean;
 } {
   const cleanBase = baseUrl.replace(/\/+$/, '');
-  const isOpenAICompat =
-    cleanBase.endsWith('/openai') ||
-    cleanBase.includes('/chat/completions') ||
-    cleanBase.endsWith('/v1');
+  const isNativeGoogle =
+    cleanBase.includes('generativelanguage.googleapis.com') &&
+    !cleanBase.includes('/openai') &&
+    !cleanBase.includes('/chat/completions');
 
-  if (isOpenAICompat) {
-    const url = cleanBase.includes('/chat/completions')
-      ? cleanBase
-      : `${cleanBase}/chat/completions`;
-    return { url, isOpenAICompat: true };
+  if (isNativeGoogle) {
+    return {
+      url: `${cleanBase}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      isOpenAICompat: false,
+    };
   }
 
+  let url: string;
+  if (cleanBase.includes('/chat/completions')) {
+    url = cleanBase;
+  } else if (cleanBase.endsWith('/v1') || cleanBase.endsWith('/openai')) {
+    url = `${cleanBase}/chat/completions`;
+  } else {
+    url = `${cleanBase}/v1/chat/completions`;
+  }
+
+  return { url, isOpenAICompat: true };
+}
+
+export interface OpenAIChatRequestSpec {
+  url: string;
+  headers: Record<string, string>;
+  body: {
+    model: string;
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    temperature: number;
+    max_tokens: number;
+  };
+}
+
+export function buildOpenAIChatRequest(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+  systemInstruction: string,
+  history: ChatTurn[],
+  userMessage: string
+): OpenAIChatRequestSpec {
+  const { url } = buildGeminiEndpoint(baseUrl, model, apiKey);
   return {
-    url: `${cleanBase}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    isOpenAICompat: false,
+    url,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: {
+      model,
+      messages: [
+        { role: 'system', content: systemInstruction },
+        ...history.map((m) => ({ role: m.role, content: m.text })),
+        { role: 'user', content: userMessage },
+      ],
+      temperature: AI_REQUEST_TEMPERATURE,
+      max_tokens: AI_REQUEST_MAX_TOKENS,
+    },
   };
 }
 
@@ -258,31 +307,32 @@ export async function askPresenterAI(
 
   const systemInstruction = buildSystemInstruction(roomId, db);
   const recentHistory = history.slice(-6);
+  const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
 
   try {
     const { url, isOpenAICompat } = buildGeminiEndpoint(cfg.baseUrl, cfg.model, cfg.apiKey);
 
     if (isOpenAICompat) {
-      const res = await fetch(url, {
+      const reqSpec = buildOpenAIChatRequest(
+        cfg.baseUrl,
+        cfg.model,
+        cfg.apiKey,
+        systemInstruction,
+        recentHistory,
+        userMessage
+      );
+      const res = await fetch(reqSpec.url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${cfg.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: cfg.model,
-          messages: [
-            { role: 'system', content: systemInstruction },
-            ...recentHistory.map((m) => ({ role: m.role, content: m.text })),
-            { role: 'user', content: userMessage },
-          ],
-        }),
+        headers: reqSpec.headers,
+        body: JSON.stringify(reqSpec.body),
+        signal: controller.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as {
+      const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
-      const text = json.choices?.[0]?.message?.content?.trim();
+      const text = data.choices?.[0]?.message?.content?.trim();
       if (text) return { reply: text, source: 'gemini' };
     } else {
       const res = await fetch(url, {
@@ -298,6 +348,7 @@ export async function askPresenterAI(
             { role: 'user', parts: [{ text: userMessage }] },
           ],
         }),
+        signal: controller.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as {
@@ -311,6 +362,8 @@ export async function askPresenterAI(
     }
   } catch {
     // Graceful uninterrupted fallback to single-source PROJECTS knowledge engine
+  } finally {
+    globalThis.clearTimeout(timeoutId);
   }
 
   return {

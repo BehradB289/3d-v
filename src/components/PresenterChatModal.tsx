@@ -23,7 +23,6 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
   const room = MUSEUM_DATA.rooms.find((r) => r.id === roomId) ?? MUSEUM_DATA.rooms[0];
   const hallData = projectsDb.halls[room.id];
   const presenterName = hallData?.presenterName || room.presenterName;
-  const presenterRole = hallData?.presenterRole || `مجری تخصصی ${room.title}`;
   const projects = hallData?.projects ?? [];
 
   const [messages, setMessages] = useState<ChatTurn[]>([
@@ -107,7 +106,7 @@ export const PresenterChatModal: React.FC<PresenterChatModalProps> = ({
                 {presenterName}
               </h2>
               <p className="truncate text-xs text-stone-300">
-                {presenterRole} · گفتگوی متنی
+                دستیار هوشمند نمایشگاه · {room.title}
               </p>
             </div>
           </div>

@@ -1,3 +1,7 @@
+export const DEFAULT_AI_BASE_URL = 'https://16-192-220-89.sslip.io/ai';
+export const DEFAULT_AI_API_KEY = 'shz-vitrine-2026-x9K4mP7qR2';
+export const DEFAULT_AI_MODEL = 'shiraz-exhibition-ai';
+
 export interface GeminiRuntimeConfig {
   apiKey: string;
   baseUrl: string;
@@ -15,16 +19,16 @@ function readViteEnv(key: string): string {
 }
 
 export function getGeminiConfig(): GeminiRuntimeConfig {
-  const apiKey = readViteEnv('VITE_GEMINI_API_KEY');
-  const rawBase = readViteEnv('VITE_GEMINI_BASE_URL') || 'https://generativelanguage.googleapis.com/v1beta';
+  const apiKey = readViteEnv('VITE_AI_API_KEY') || DEFAULT_AI_API_KEY;
+  const rawBase = readViteEnv('VITE_AI_BASE_URL') || DEFAULT_AI_BASE_URL;
   const baseUrl = rawBase.replace(/\/+$/, '');
-  const model = readViteEnv('VITE_GEMINI_MODEL') || 'gemini-helium';
+  const model = readViteEnv('VITE_AI_MODEL') || DEFAULT_AI_MODEL;
 
   return {
     apiKey,
     baseUrl,
     model,
-    isConfigured: apiKey.length > 0,
+    isConfigured: apiKey.length > 0 && baseUrl.length > 0,
   };
 }
 

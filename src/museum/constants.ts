@@ -32,23 +32,23 @@ export interface GalleryRoomConfig {
   lightColor: number;
   heroType: HeroType;
   wallTags: string[];
+  vrmFile: string;
+  presenterName: string;
+}
+
+export interface MuseumLocationMeta {
+  id: string;
+  shortName: string;
+  title: string;
+  school: string;
+  accentHex: string;
 }
 
 export interface MuseumData {
-  entrance: {
-    id: string;
-    shortName: string;
-    title: string;
-    school: string;
-    accentHex: string;
-  };
-  rotunda: {
-    id: string;
-    shortName: string;
-    title: string;
-    school: string;
-    accentHex: string;
-  };
+  entrance: MuseumLocationMeta;
+  rotunda: MuseumLocationMeta;
+  photoBooth: MuseumLocationMeta;
+  quizBooth: MuseumLocationMeta;
   rooms: GalleryRoomConfig[];
 }
 
@@ -62,6 +62,12 @@ export const ARCH_H = 5.1;
 export const WALL_T = 0.64;
 export const EYE_HEIGHT = 1.72;
 export const SEAT_EYE_HEIGHT = 1.16;
+export const PLAYER_RADIUS = 0.44;
+
+export const BOOTH_POSITIONS = {
+  photoBooth: { x: -5.45, z: -11.45, rotY: 0.32 },
+  quizBooth: { x: 5.45, z: -11.45, rotY: -0.32 },
+} as const;
 
 export const MUSEUM_DATA: MuseumData = {
   entrance: {
@@ -75,8 +81,22 @@ export const MUSEUM_DATA: MuseumData = {
     id: 'rotunda',
     shortName: 'تالار مرکزی',
     title: 'تالار مرکزی و گنبد شیشه‌ای موزه',
-    school: 'میدانگاه مشترک ۶ تالار تخصصی',
+    school: 'میدانگاه مشترک ۶ تالار تخصصی و غرفه‌های سرگرمی',
     accentHex: '#d97706',
+  },
+  photoBooth: {
+    id: 'photo-booth',
+    shortName: 'عکس یادگاری',
+    title: 'غرفه عکس یادگاری و دیوار خاطرات',
+    school: 'بخش شمالی تالار مرکزی • ثبت عکس با مجری‌های سه‌بعدی و دفتر یادبود',
+    accentHex: '#f59e0b',
+  },
+  quizBooth: {
+    id: 'quiz-booth',
+    shortName: 'چالش علمی VIP',
+    title: 'غرفه چالش علمی و نشان افتخار VIP',
+    school: 'بخش شمالی تالار مرکزی • مسابقه ۵ سواله و صدور نشان افتخار',
+    accentHex: '#10b981',
   },
   rooms: [
     {
@@ -99,6 +119,8 @@ export const MUSEUM_DATA: MuseumData = {
         'اکوسیستم و طبیعت',
         'زیست‌فناوری نوین',
       ],
+      vrmFile: 'models/medical-bio.vrm',
+      presenterName: 'دکتر سارا شیرازی',
     },
     {
       id: 'room-2',
@@ -120,6 +142,8 @@ export const MUSEUM_DATA: MuseumData = {
         'دستیارهای هوشمند',
         'پردازش زبان طبیعی',
       ],
+      vrmFile: 'models/ai.vrm',
+      presenterName: 'آوا هوشمند',
     },
     {
       id: 'room-3',
@@ -141,6 +165,8 @@ export const MUSEUM_DATA: MuseumData = {
         'بازی‌سازی و گرافیک',
         'امنیت و رمزنگاری',
       ],
+      vrmFile: 'models/coding.vrm',
+      presenterName: 'آرش الگوریتم',
     },
     {
       id: 'room-4',
@@ -162,6 +188,8 @@ export const MUSEUM_DATA: MuseumData = {
         'معماری و سازه',
         'انرژی‌های نو',
       ],
+      vrmFile: 'models/engineering.vrm',
+      presenterName: 'مهندس رادین سازه',
     },
     {
       id: 'room-5',
@@ -183,6 +211,8 @@ export const MUSEUM_DATA: MuseumData = {
         'پژوهش و آزمایشگاه',
         'ریاضیات کاربردی',
       ],
+      vrmFile: 'models/research.vrm',
+      presenterName: 'پروفسور مهرنوش کیهان',
     },
     {
       id: 'room-6',
@@ -204,6 +234,8 @@ export const MUSEUM_DATA: MuseumData = {
         'حجم و صنایع‌دستی',
         'عکاسی و هنر دیجیتال',
       ],
+      vrmFile: 'models/art-design.vrm',
+      presenterName: 'نگار هنرپژوه',
     },
   ],
 };

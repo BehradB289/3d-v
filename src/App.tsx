@@ -1,12 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MuseumHUD } from './components/MuseumHUD';
+import { PhotoBoothModal } from './components/PhotoBoothModal';
+import { PresenterChatModal } from './components/PresenterChatModal';
+import { QuizBoothModal } from './components/QuizBoothModal';
 import { MUSEUM_DATA } from './museum/constants';
-import { MoveDirection, MuseumEngine, MuseumHudState, ViewMode } from './museum/MuseumEngine';
+import {
+  InteractionTarget,
+  MoveDirection,
+  MuseumEngine,
+  MuseumHudState,
+  ViewMode,
+} from './museum/MuseumEngine';
+import {
+  ExhibitionProjectsDatabase,
+  loadProjectsDatabase,
+} from './services/presenterAI';
+
+type ActiveModal =
+  | { type: 'presenter'; roomId: string }
+  | { type: 'photo-booth' }
+  | { type: 'quiz-booth' }
+  | null;
 
 const INITIAL_HUD_STATE: MuseumHudState = {
   ready: false,
   error: null,
   mode: 'walk',
+  performanceMode: false,
   activeLocationId: 'entrance',
   activeTitle: MUSEUM_DATA.entrance.title,
   activeSubtitle: MUSEUM_DATA.entrance.school,
@@ -15,6 +35,7 @@ const INITIAL_HUD_STATE: MuseumHudState = {
   activeWingSegments: 0,
   activeWingLengthMeters: 0,
   benchActionLabel: null,
+  nearbyInteraction: null,
   isSeated: false,
   iranTimeText: '',
   iranPhaseLabel: '',
@@ -37,6 +58,24 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<MuseumEngine | null>(null);
   const [hudState, setHudState] = useState<MuseumHudState>(INITIAL_HUD_STATE);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [projectsDb, setProjectsDb] = useState<ExhibitionProjectsDatabase | null>(null);
+
+  useEffect(() => {
+    void loadProjectsDatabase().then((db) => {
+      setProjectsDb(db);
+    });
+  }, []);
+
+  const handleInteractionTrigger = useCallback((target: InteractionTarget) => {
+    if (target.type === 'presenter') {
+      setActiveModal({ type: 'presenter', roomId: target.id });
+    } else if (target.type === 'photo-booth') {
+      setActiveModal({ type: 'photo-booth' });
+    } else if (target.type === 'quiz-booth') {
+      setActiveModal({ type: 'quiz-booth' });
+    }
+  }, []);
 
   useEffect(() => {
     const container = canvasMountRef.current;
@@ -48,7 +87,8 @@ export default function App() {
       (nextState) => {
         setHudState(nextState);
       },
-      overrideHour
+      overrideHour,
+      handleInteractionTrigger
     );
     engineRef.current = engine;
 
@@ -56,15 +96,25 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [handleInteractionTrigger]);
+
+  // Pause 3D movement hotkeys whenever a modal is open
+  useEffect(() => {
+    engineRef.current?.setInputPaused(activeModal !== null);
+  }, [activeModal]);
 
   const handleTeleport = useCallback((locId: string) => {
+    setActiveModal(null);
     engineRef.current?.teleportToLocation(locId);
   }, []);
 
   const handleToggleMode = useCallback((nextMode: ViewMode) => {
     engineRef.current?.setViewMode(nextMode, true);
   }, []);
+
+  const handleTogglePerformance = useCallback(() => {
+    engineRef.current?.setPerformanceMode(!hudState.performanceMode);
+  }, [hudState.performanceMode]);
 
   const handleExtendWing = useCallback(() => {
     engineRef.current?.extendActiveWing();
@@ -74,8 +124,24 @@ export default function App() {
     engineRef.current?.toggleBenchAction();
   }, []);
 
+  const handleInteractAction = useCallback(() => {
+    engineRef.current?.triggerNearbyInteraction();
+  }, []);
+
   const handleTouchMove = useCallback((dir: MoveDirection, active: boolean) => {
     engineRef.current?.setTouchMove(dir, active);
+  }, []);
+
+  const handlePresenterSpeak = useCallback((roomId: string, durationSec: number) => {
+    engineRef.current?.setPresenterSpeaking(roomId, durationSec);
+  }, []);
+
+  const handleCorrectQuizAnswer = useCallback(() => {
+    engineRef.current?.triggerQuizCelebration();
+  }, []);
+
+  const handleCaptureBackdrop = useCallback(() => {
+    return engineRef.current?.captureViewportSnapshot() ?? null;
   }, []);
 
   return (
@@ -84,6 +150,7 @@ export default function App() {
       data-ready={hudState.ready ? 'true' : 'false'}
       data-mode={hudState.mode}
       data-location={hudState.activeLocationId}
+      data-perf={hudState.performanceMode ? 'optimized' : 'standard'}
       className="relative h-full w-full overflow-hidden bg-[#171412]"
     >
       {/* Dedicated isolated WebGL canvas container */}
@@ -97,10 +164,36 @@ export default function App() {
         state={hudState}
         onTeleport={handleTeleport}
         onToggleMode={handleToggleMode}
+        onTogglePerformance={handleTogglePerformance}
         onExtendWing={handleExtendWing}
         onBenchAction={handleBenchAction}
+        onInteractAction={handleInteractAction}
         onTouchMove={handleTouchMove}
       />
+
+      {/* Interactive Modals */}
+      {activeModal?.type === 'presenter' && projectsDb && (
+        <PresenterChatModal
+          roomId={activeModal.roomId}
+          projectsDb={projectsDb}
+          onClose={() => setActiveModal(null)}
+          onPresenterSpeak={handlePresenterSpeak}
+        />
+      )}
+
+      {activeModal?.type === 'photo-booth' && (
+        <PhotoBoothModal
+          onClose={() => setActiveModal(null)}
+          onCaptureBackdrop={handleCaptureBackdrop}
+        />
+      )}
+
+      {activeModal?.type === 'quiz-booth' && (
+        <QuizBoothModal
+          onClose={() => setActiveModal(null)}
+          onCorrectAnswer={handleCorrectQuizAnswer}
+        />
+      )}
     </main>
   );
 }

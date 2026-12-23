@@ -1,13 +1,26 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  buildPhotoMemoryBooth,
+  buildQuizVipBooth,
+  EntertainmentBoothHandle,
+} from './booths';
+import {
+  CollisionWorld,
+  isInsideArchitecturalBounds,
+  resolveMovementWithCollisions,
+  resolveObstaclePushout,
+} from './collision';
+import {
   APOTHEM,
   ARCH_H,
   ARCH_W,
   BAY_LEN,
+  BOOTH_POSITIONS,
   EYE_HEIGHT,
   GalleryRoomConfig,
   MUSEUM_DATA,
+  PLAYER_RADIUS,
   ROOM_H,
   ROOM_W,
   ROTUNDA_H,
@@ -30,17 +43,25 @@ import {
   getIranTimeParts,
   toPersianDigits,
 } from './iranAtmosphere';
-import { isWalkablePosition, WingGeometryInfo } from './navigation';
+import { WingGeometryInfo } from './navigation';
 import { ProceduralTextureBank } from './textures';
+import { PRESENTER_PODIUM_LOCAL, PresenterUnit } from './vrmPresenter';
 import { AutumnWeatherSystem } from './weather';
 
 export type ViewMode = 'walk' | 'orbit';
 export type MoveDirection = 'forward' | 'backward' | 'left' | 'right';
 
+export interface InteractionTarget {
+  type: 'presenter' | 'photo-booth' | 'quiz-booth';
+  id: string;
+  label: string;
+}
+
 export interface MuseumHudState {
   ready: boolean;
   error: string | null;
   mode: ViewMode;
+  performanceMode: boolean;
   activeLocationId: string;
   activeTitle: string;
   activeSubtitle: string;
@@ -49,6 +70,7 @@ export interface MuseumHudState {
   activeWingSegments: number;
   activeWingLengthMeters: number;
   benchActionLabel: string | null;
+  nearbyInteraction: InteractionTarget | null;
   isSeated: boolean;
   iranTimeText: string;
   iranPhaseLabel: string;
@@ -87,12 +109,17 @@ function detectSoftwareGl(): boolean {
   }
 }
 
+const PERF_MODE_STORAGE_KEY = 'shiraz_museum_perf_mode';
+
 export class MuseumEngine {
   private container: HTMLElement;
   private onStateChange: (state: MuseumHudState) => void;
+  private onInteractionTrigger?: (target: InteractionTarget) => void;
   private overrideIranHour: number | null;
 
   private isSoftwareGl: boolean;
+  private performanceMode = false;
+  private inputPaused = false;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private renderer!: THREE.WebGLRenderer;
@@ -120,13 +147,22 @@ export class MuseumEngine {
   private centralLight!: THREE.PointLight;
   private lanterns: LanternHandle[] = [];
 
-  // Scene objects & registries
+  // Scene objects, presenters, booths & full collision registries
   private infiniteGroundMesh!: THREE.Mesh;
   private animatedObjects: AnimatedItem[] = [];
   private interactiveBenches: BenchRecord[] = [];
   private benchHitboxes: THREE.Object3D[] = [];
+  private interactionHitboxes: THREE.Object3D[] = [];
+  private presenters = new Map<string, PresenterUnit>();
+  private booths: EntertainmentBoothHandle[] = [];
+  private quizBoothHandle: EntertainmentBoothHandle | null = null;
   private wingStates = new Map<string, WingState>();
   private wingGeomList: WingGeometryInfo[] = [];
+  private collisionWorld: CollisionWorld = {
+    circles: [],
+    obbs: [],
+    wings: [],
+  };
 
   // Navigation & interaction state
   private mode: ViewMode = 'walk';
@@ -146,6 +182,7 @@ export class MuseumEngine {
 
   private seatedBench: BenchRecord | null = null;
   private nearbyBench: BenchRecord | null = null;
+  private nearbyInteraction: InteractionTarget | null = null;
   private seatCamLerp = new THREE.Vector3();
 
   private orbitTarget = new THREE.Vector3(0, 2.2, 0);
@@ -168,6 +205,9 @@ export class MuseumEngine {
   private scratchRight = new THREE.Vector3();
   private scratchForward = new THREE.Vector3();
   private scratchSunDir = new THREE.Vector3();
+  private scratchWorldPos = new THREE.Vector3();
+  private scratchQuat = new THREE.Quaternion();
+  private scratchEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
   // HUD state sync
   private iranTimeText = '';
@@ -187,12 +227,24 @@ export class MuseumEngine {
   constructor(
     container: HTMLElement,
     onStateChange: (state: MuseumHudState) => void,
-    overrideIranHour: number | null = null
+    overrideIranHour: number | null = null,
+    onInteractionTrigger?: (target: InteractionTarget) => void
   ) {
     this.container = container;
     this.onStateChange = onStateChange;
     this.overrideIranHour = overrideIranHour;
+    this.onInteractionTrigger = onInteractionTrigger;
     this.isSoftwareGl = detectSoftwareGl();
+    this.collisionWorld.wings = this.wingGeomList;
+
+    try {
+      const savedPerf = window.localStorage.getItem(PERF_MODE_STORAGE_KEY);
+      if (savedPerf === 'true') {
+        this.performanceMode = true;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
 
     try {
       this.init();
@@ -249,6 +301,9 @@ export class MuseumEngine {
     this.weather = new AutumnWeatherSystem();
     this.scene.add(this.weather.group);
 
+    // Apply saved performance mode ("حالت بهینه") cleanly
+    this.applyPerformanceSettings(this.performanceMode);
+
     // Apply live Iran time atmosphere immediately before first frame
     this.syncIranAtmosphere(true);
 
@@ -259,6 +314,36 @@ export class MuseumEngine {
     this.setupInputListeners();
     this.emitState(true, null);
     this.startLoop();
+  }
+
+  private addBenchWithCollider(
+    parent: THREE.Object3D,
+    localPos: THREE.Vector3,
+    rotY: number,
+    label: string,
+    colliderId: string
+  ): void {
+    const bench = createInteractiveBench(
+      parent,
+      localPos,
+      rotY,
+      label,
+      this.interactiveBenches,
+      this.benchHitboxes
+    );
+    this.scene.updateMatrixWorld(true);
+    bench.group.getWorldPosition(this.scratchWorldPos);
+    bench.group.getWorldQuaternion(this.scratchQuat);
+    this.scratchEuler.setFromQuaternion(this.scratchQuat, 'YXZ');
+
+    this.collisionWorld.obbs.push({
+      id: colliderId,
+      cx: this.scratchWorldPos.x,
+      cz: this.scratchWorldPos.z,
+      halfW: 1.28,
+      halfD: 0.44,
+      rotY: this.scratchEuler.y,
+    });
   }
 
   private setupSkyAndSoftLighting(): void {
@@ -381,7 +466,7 @@ export class MuseumEngine {
     for (const lantern of this.lanterns) {
       lantern.bulbMat.emissiveIntensity = 0.14 + atm.lanternGlow * 1.45;
       if (lantern.pointLight) {
-        lantern.pointLight.intensity = atm.lanternGlow * 1.35;
+        lantern.pointLight.intensity = this.performanceMode ? 0 : atm.lanternGlow * 1.35;
       }
     }
 
@@ -444,6 +529,13 @@ export class MuseumEngine {
     poolCurb.position.y = 0.21;
     poolCurb.receiveShadow = true;
     rotundaGroup.add(poolCurb);
+
+    this.collisionWorld.circles.push({
+      id: 'central-pool',
+      x: 0,
+      z: 0,
+      radius: 3.85,
+    });
 
     const water = new THREE.Mesh(
       new THREE.CircleGeometry(3.25, 36),
@@ -519,20 +611,56 @@ export class MuseumEngine {
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.66, 0.52, 16), capMat);
       cap.position.set(cx, ROTUNDA_H - 0.24, cz);
       rotundaGroup.add(col, cap);
+
+      this.collisionWorld.circles.push({
+        id: `rotunda-col-${i}`,
+        x: cx,
+        z: cz,
+        radius: 0.78,
+      });
     }
 
-    // Four interactive benches facing the central pool
-    [0.5, 2.5, 4.5, 6.5].forEach((idx) => {
+    // Add rotundaGroup to scene before registering world-space bench colliders
+    this.scene.add(rotundaGroup);
+
+    // Four interactive benches facing the central pool (with exact OBB colliders)
+    [0.5, 2.5, 4.5, 6.5].forEach((idx, bNum) => {
       const a = idx * (Math.PI / 4);
-      createInteractiveBench(
+      this.addBenchWithCollider(
         rotundaGroup,
         new THREE.Vector3(Math.sin(a) * 6.9, 0, Math.cos(a) * 6.9),
         a + Math.PI,
         'نیمکت تالار مرکزی',
-        this.interactiveBenches,
-        this.benchHitboxes
+        `rotunda-bench-${bNum}`
       );
     });
+
+    // Two 3D Entertainment & Souvenir Booths flanking the northern panoramic glass
+    const photoBooth = buildPhotoMemoryBooth(this.textureBank);
+    const quizBooth = buildQuizVipBooth(this.textureBank);
+    rotundaGroup.add(photoBooth.group, quizBooth.group);
+    this.booths.push(photoBooth, quizBooth);
+    this.quizBoothHandle = quizBooth;
+    this.interactionHitboxes.push(photoBooth.hitbox, quizBooth.hitbox);
+
+    this.collisionWorld.obbs.push(
+      {
+        id: 'booth-photo',
+        cx: BOOTH_POSITIONS.photoBooth.x,
+        cz: BOOTH_POSITIONS.photoBooth.z,
+        halfW: 1.62,
+        halfD: 0.92,
+        rotY: BOOTH_POSITIONS.photoBooth.rotY,
+      },
+      {
+        id: 'booth-quiz',
+        cx: BOOTH_POSITIONS.quizBooth.x,
+        cz: BOOTH_POSITIONS.quizBooth.z,
+        halfW: 1.62,
+        halfD: 0.92,
+        rotY: BOOTH_POSITIONS.quizBooth.rotY,
+      }
+    );
 
     this.buildEntrancePortal(rotundaGroup);
     this.buildPanoramicConservatory(rotundaGroup);
@@ -580,8 +708,6 @@ export class MuseumEngine {
     oculus.rotation.x = Math.PI / 2;
     oculus.position.y = ROTUNDA_H + 14.3;
     rotundaGroup.add(oculus);
-
-    this.scene.add(rotundaGroup);
   }
 
   private buildEntrancePortal(parent: THREE.Object3D): void {
@@ -636,11 +762,18 @@ export class MuseumEngine {
     canopy.position.set(0, entArchH + 0.21, zWall + WALL_T / 2 + canopyDepth / 2);
     canopy.castShadow = true;
 
-    [-4.6, 4.6].forEach((cx) => {
+    [-4.6, 4.6].forEach((cx, idx) => {
+      const cz = zWall + WALL_T / 2 + canopyDepth - 0.55;
       const c = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, entArchH, 16), wallMat);
-      c.position.set(cx, entArchH / 2, zWall + WALL_T / 2 + canopyDepth - 0.55);
+      c.position.set(cx, entArchH / 2, cz);
       c.castShadow = true;
       g.add(c);
+      this.collisionWorld.circles.push({
+        id: `entrance-canopy-col-${idx}`,
+        x: cx,
+        z: cz,
+        radius: 0.42,
+      });
     });
 
     // Grand entrance exhibition billboard
@@ -654,11 +787,12 @@ export class MuseumEngine {
     );
     bannerFront.position.set(0, entArchH + 1.75, zWall + WALL_T / 2 + canopyDepth + 0.04);
 
-    // Two eye-level entrance totems
+    // Two eye-level entrance totems (with exact OBB colliders)
     [-4.15, 4.15].forEach((tx, idx) => {
+      const rotY = idx === 0 ? 0.22 : -0.22;
       const totemGroup = new THREE.Group();
       totemGroup.position.set(tx, 0, zWall + 8.0);
-      totemGroup.rotation.y = idx === 0 ? 0.22 : -0.22;
+      totemGroup.rotation.y = rotY;
 
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.18, 0.65), frameMat);
       base.position.y = 0.09;
@@ -676,42 +810,55 @@ export class MuseumEngine {
 
       totemGroup.add(base, body, posterFace);
       g.add(totemGroup);
+
+      this.collisionWorld.obbs.push({
+        id: `entrance-totem-${idx}`,
+        cx: tx,
+        cz: zWall + 8.0,
+        halfW: 0.92,
+        halfD: 0.38,
+        rotY,
+      });
     });
 
-    // Four warm autumn pathway lanterns flanking the approach walkway
+    // Four warm autumn pathway lanterns flanking the approach walkway (with circle colliders)
     const lanternPositions: Array<[number, number, boolean]> = [
       [-5.6, zWall + 6.5, true],
       [5.6, zWall + 6.5, true],
       [-5.6, zWall + 14.5, false],
       [5.6, zWall + 14.5, false],
     ];
-    lanternPositions.forEach(([lx, lz, hasLight]) => {
+    lanternPositions.forEach(([lx, lz, hasLight], idx) => {
       const { group: lGroup, handle } = buildPathwayLantern(hasLight);
       lGroup.position.set(lx, 0, lz);
       g.add(lGroup);
       this.lanterns.push(handle);
+      this.collisionWorld.circles.push({
+        id: `entrance-lantern-${idx}`,
+        x: lx,
+        z: lz,
+        radius: 0.32,
+      });
     });
 
-    // Two welcome benches on the exterior plaza
-    createInteractiveBench(
+    g.add(leftPier, rightPier, lintel, threshold, walkway, canopy, bannerBoard, bannerFront);
+    parent.add(g);
+
+    // Two welcome benches on the exterior plaza (with exact OBB colliders)
+    this.addBenchWithCollider(
       g,
       new THREE.Vector3(-4.8, 0, zWall + 12.2),
       Math.PI / 2,
       'نیمکت ورودی نمایشگاه',
-      this.interactiveBenches,
-      this.benchHitboxes
+      'entrance-bench-left'
     );
-    createInteractiveBench(
+    this.addBenchWithCollider(
       g,
       new THREE.Vector3(4.8, 0, zWall + 12.2),
       -Math.PI / 2,
       'نیمکت ورودی نمایشگاه',
-      this.interactiveBenches,
-      this.benchHitboxes
+      'entrance-bench-right'
     );
-
-    g.add(leftPier, rightPier, lintel, threshold, walkway, canopy, bannerBoard, bannerFront);
-    parent.add(g);
   }
 
   private buildPanoramicConservatory(parent: THREE.Object3D): void {
@@ -898,7 +1045,22 @@ export class MuseumEngine {
     corridorLight.position.set(0, ROOM_H - 1.1, APOTHEM + BAY_LEN / 2);
     wing.add(corridorLight);
 
+    // Dedicated 3D VRM AI Presenter on luminous podium at the right side of hall entrance
+    const presenter = new PresenterUnit(room, this.textureBank);
+    wing.add(presenter.group);
+    this.presenters.set(room.id, presenter);
+    this.interactionHitboxes.push(presenter.hitbox);
+
     this.scene.add(wing);
+
+    // Register exact world-space circle collider for the presenter podium
+    const podiumWorld = presenter.getWorldPosition(new THREE.Vector3());
+    this.collisionWorld.circles.push({
+      id: `presenter-podium-${room.id}`,
+      x: podiumWorld.x,
+      z: podiumWorld.z,
+      radius: PRESENTER_PODIUM_LOCAL.radius + 0.1,
+    });
 
     const ws: WingState = {
       id: room.id,
@@ -1054,26 +1216,34 @@ export class MuseumEngine {
       const heroSculpture = buildHeroSculpture(room.heroType, room.accentNum, this.animatedObjects);
       heroSculpture.position.set(0, 1.05, heroZ);
       bayGroup.add(heroPlinth, heroRing, heroSculpture);
+
+      // Register world-space circle collider for the central hero sculpture pedestal
+      this.collisionWorld.circles.push({
+        id: `hero-plinth-${room.id}`,
+        x: ws.dirX * heroZ,
+        z: ws.dirZ * heroZ,
+        radius: 1.72,
+      });
     }
 
-    createInteractiveBench(
+    ws.wing.add(bayGroup);
+
+    // Add interactive benches for this bay (including all dynamically extended infinite bays) with OBB colliders
+    this.addBenchWithCollider(
       bayGroup,
       new THREE.Vector3(-(halfW - 0.85), 0, wallMidZ),
       Math.PI / 2,
       `نیمکت ${room.shortName} (بخش ${toPersianDigits(k + 1)})`,
-      this.interactiveBenches,
-      this.benchHitboxes
+      `wing-${room.id}-bay-${k}-bench-L`
     );
-    createInteractiveBench(
+    this.addBenchWithCollider(
       bayGroup,
       new THREE.Vector3(halfW - 0.85, 0, wallMidZ),
       -Math.PI / 2,
       `نیمکت ${room.shortName} (بخش ${toPersianDigits(k + 1)})`,
-      this.interactiveBenches,
-      this.benchHitboxes
+      `wing-${room.id}-bay-${k}-bench-R`
     );
 
-    ws.wing.add(bayGroup);
     ws.segments = k + 1;
     ws.endCapGroup.position.z = (ws.segments - 1) * BAY_LEN;
 
@@ -1212,6 +1382,7 @@ export class MuseumEngine {
         this.walkPos.set(0, EYE_HEIGHT, APOTHEM + 18.8);
         this.walkYaw = 0;
         this.walkPitch = 0.14;
+        this.camera.position.copy(this.walkPos);
       } else {
         this.desiredOrbitTarget.set(0, 3.2, APOTHEM + 4.5);
         this.desiredOrbitSpherical = { radius: 28, phi: 1.18, theta: 0.25 };
@@ -1225,9 +1396,30 @@ export class MuseumEngine {
         this.walkPos.set(0, EYE_HEIGHT, 9.6);
         this.walkYaw = 0;
         this.walkPitch = 0.04;
+        this.camera.position.copy(this.walkPos);
       } else {
         this.desiredOrbitTarget.set(0, 2.2, 0);
         this.desiredOrbitSpherical = { radius: 46, phi: 1.02, theta: 0.42 };
+      }
+      this.emitState(true, null);
+      return;
+    }
+
+    if (locId === 'photo-booth' || locId === 'quiz-booth') {
+      const cfg =
+        locId === 'photo-booth' ? BOOTH_POSITIONS.photoBooth : BOOTH_POSITIONS.quizBooth;
+      const forwardX = Math.sin(cfg.rotY);
+      const forwardZ = Math.cos(cfg.rotY);
+      const standX = cfg.x + forwardX * 4.25;
+      const standZ = cfg.z + forwardZ * 4.25;
+      if (this.mode === 'walk') {
+        this.walkPos.set(standX, EYE_HEIGHT, standZ);
+        this.walkYaw = Math.atan2(-(cfg.x - standX), -(cfg.z - standZ));
+        this.walkPitch = 0.02;
+        this.camera.position.copy(this.walkPos);
+      } else {
+        this.desiredOrbitTarget.set(cfg.x, 1.8, cfg.z);
+        this.desiredOrbitSpherical = { radius: 14, phi: 1.12, theta: cfg.rotY };
       }
       this.emitState(true, null);
       return;
@@ -1237,10 +1429,11 @@ export class MuseumEngine {
     if (!ws) return;
 
     if (this.mode === 'walk') {
-      const entryDist = APOTHEM + 2.4;
+      const entryDist = APOTHEM + 0.85;
       this.walkPos.set(ws.dirX * entryDist, EYE_HEIGHT, ws.dirZ * entryDist);
       this.walkYaw = ws.angle + Math.PI;
-      this.walkPitch = 0;
+      this.walkPitch = -0.02;
+      this.camera.position.copy(this.walkPos);
     } else {
       const midDist = APOTHEM + (ws.segments * BAY_LEN) / 2;
       this.desiredOrbitTarget.set(ws.dirX * midDist, 2.5, ws.dirZ * midDist);
@@ -1251,6 +1444,78 @@ export class MuseumEngine {
       };
     }
     this.emitState(true, null);
+  }
+
+  public setPerformanceMode(enabled: boolean): void {
+    this.performanceMode = enabled;
+    try {
+      window.localStorage.setItem(PERF_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch {
+      // Ignore storage access errors
+    }
+    this.applyPerformanceSettings(enabled);
+    this.showToast(
+      enabled
+        ? 'حالت بهینه فعال شد • اجرای سبک‌تر برای سیستم‌های ضعیف‌تر'
+        : 'حالت کیفیت استاندارد فعال شد'
+    );
+    this.emitState(true, null);
+  }
+
+  private applyPerformanceSettings(enabled: boolean): void {
+    const targetDpr =
+      enabled || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(targetDpr);
+    const shadowsEnabled = !enabled && !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = shadowsEnabled;
+    if (this.sunLight) {
+      this.sunLight.castShadow = shadowsEnabled;
+    }
+    for (const lantern of this.lanterns) {
+      if (lantern.pointLight) {
+        lantern.pointLight.visible = !enabled;
+      }
+    }
+    this.weather?.setOptimizedMode(enabled);
+    for (const presenter of this.presenters.values()) {
+      presenter.setOptimizedMode(enabled);
+    }
+    this.handleResize();
+  }
+
+  public setInputPaused(paused: boolean): void {
+    this.inputPaused = paused;
+    if (paused) {
+      this.keysPressed = {};
+      this.touchMove = { forward: false, backward: false, left: false, right: false };
+      this.isPointerDown = false;
+    }
+  }
+
+  public setPresenterSpeaking(roomId: string, durationSec: number): void {
+    const presenter = this.presenters.get(roomId);
+    if (presenter) {
+      presenter.setSpeaking(durationSec, this.elapsedSec);
+    }
+  }
+
+  public triggerQuizCelebration(): void {
+    this.quizBoothHandle?.triggerCelebration?.();
+  }
+
+  public triggerNearbyInteraction(): void {
+    if (this.nearbyInteraction && this.onInteractionTrigger) {
+      this.onInteractionTrigger(this.nearbyInteraction);
+    }
+  }
+
+  public captureViewportSnapshot(): string | null {
+    try {
+      this.renderer.render(this.scene, this.camera);
+      return this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    }
   }
 
   public extendActiveWing(): void {
@@ -1271,6 +1536,7 @@ export class MuseumEngine {
   }
 
   public setTouchMove(dir: MoveDirection, active: boolean): void {
+    if (this.inputPaused) return;
     if (active && this.seatedBench) {
       this.standUpFromBench();
     }
@@ -1294,10 +1560,16 @@ export class MuseumEngine {
   private standUpFromBench(): void {
     if (!this.seatedBench) return;
     const { standWorld } = this.seatedBench.getWorldSeatData();
-    if (isWalkablePosition(standWorld.x, standWorld.z, this.wingGeomList)) {
-      this.walkPos.copy(standWorld);
+    const resolved = resolveObstaclePushout(
+      standWorld.x,
+      standWorld.z,
+      this.collisionWorld,
+      PLAYER_RADIUS
+    );
+    if (isInsideArchitecturalBounds(resolved.x, resolved.z, this.wingGeomList, PLAYER_RADIUS)) {
+      this.walkPos.set(resolved.x, EYE_HEIGHT, resolved.z);
     } else {
-      this.walkPos.y = EYE_HEIGHT;
+      this.walkPos.set(standWorld.x, EYE_HEIGHT, standWorld.z);
     }
     this.seatedBench = null;
     this.emitState(true, null);
@@ -1325,11 +1597,19 @@ export class MuseumEngine {
 
     if (z > APOTHEM + 0.6 && Math.abs(x) <= 6.5) {
       detectedId = 'entrance';
+    } else if (
+      Math.hypot(x - BOOTH_POSITIONS.photoBooth.x, z - BOOTH_POSITIONS.photoBooth.z) <= 5.0
+    ) {
+      detectedId = 'photo-booth';
+    } else if (
+      Math.hypot(x - BOOTH_POSITIONS.quizBooth.x, z - BOOTH_POSITIONS.quizBooth.z) <= 5.0
+    ) {
+      detectedId = 'quiz-booth';
     } else {
       for (const ws of this.wingStates.values()) {
         const d = x * ws.dirX + z * ws.dirZ;
         const t = x * ws.tanX + z * ws.tanZ;
-        if (d > APOTHEM + 0.4 && Math.abs(t) <= ROOM_W / 2 + 0.5) {
+        if (d >= APOTHEM + 0.35 && Math.abs(t) <= ROOM_W / 2 + 0.5) {
           detectedId = ws.room.id;
           detectedWing = ws;
           ws.corridorLight.position.z = d;
@@ -1379,6 +1659,60 @@ export class MuseumEngine {
     }
   }
 
+  private checkNearbyInteraction(): void {
+    if (this.mode !== 'walk') {
+      if (this.nearbyInteraction) {
+        this.nearbyInteraction = null;
+        this.emitState(true, null);
+      }
+      return;
+    }
+
+    let best: InteractionTarget | null = null;
+    let bestDist = 6.2;
+
+    for (const presenter of this.presenters.values()) {
+      presenter.getWorldPosition(this.scratchWorldPos);
+      const dist = Math.hypot(
+        this.walkPos.x - this.scratchWorldPos.x,
+        this.walkPos.z - this.scratchWorldPos.z
+      );
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = {
+          type: 'presenter',
+          id: presenter.room.id,
+          label: `گفتگو با ${presenter.room.presenterName} (F)`,
+        };
+      }
+    }
+
+    for (const booth of this.booths) {
+      const dist = Math.hypot(
+        this.walkPos.x - booth.worldPos.x,
+        this.walkPos.z - booth.worldPos.z
+      );
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = {
+          type: booth.id,
+          id: booth.id,
+          label:
+            booth.id === 'photo-booth'
+              ? 'ورود به غرفه عکس یادگاری و دیوار خاطرات (F)'
+              : 'شروع چالش علمی و نشان افتخار VIP (F)',
+        };
+      }
+    }
+
+    const changed =
+      best?.id !== this.nearbyInteraction?.id || best?.type !== this.nearbyInteraction?.type;
+    if (changed) {
+      this.nearbyInteraction = best;
+      this.emitState(true, null);
+    }
+  }
+
   private emitState(ready: boolean, error: string | null): void {
     const targetWingId =
       this.currentWingId ||
@@ -1393,6 +1727,14 @@ export class MuseumEngine {
       activeTitle = MUSEUM_DATA.rotunda.title;
       activeSubtitle = MUSEUM_DATA.rotunda.school;
       activeAccentHex = MUSEUM_DATA.rotunda.accentHex;
+    } else if (this.activeLocationId === 'photo-booth') {
+      activeTitle = MUSEUM_DATA.photoBooth.title;
+      activeSubtitle = MUSEUM_DATA.photoBooth.school;
+      activeAccentHex = MUSEUM_DATA.photoBooth.accentHex;
+    } else if (this.activeLocationId === 'quiz-booth') {
+      activeTitle = MUSEUM_DATA.quizBooth.title;
+      activeSubtitle = MUSEUM_DATA.quizBooth.school;
+      activeAccentHex = MUSEUM_DATA.quizBooth.accentHex;
     } else if (activeWing) {
       activeTitle = activeWing.room.title;
       activeSubtitle = `${activeWing.room.school} • طول فعلی: ${toPersianDigits(
@@ -1412,6 +1754,7 @@ export class MuseumEngine {
       ready,
       error,
       mode: this.mode,
+      performanceMode: this.performanceMode,
       activeLocationId: this.activeLocationId,
       activeTitle,
       activeSubtitle,
@@ -1420,6 +1763,7 @@ export class MuseumEngine {
       activeWingSegments: activeWing ? activeWing.segments : 0,
       activeWingLengthMeters: activeWing ? activeWing.segments * BAY_LEN : 0,
       benchActionLabel,
+      nearbyInteraction: this.nearbyInteraction,
       isSeated: Boolean(this.seatedBench),
       iranTimeText: this.iranTimeText,
       iranPhaseLabel: this.iranPhaseLabel,
@@ -1590,11 +1934,14 @@ export class MuseumEngine {
     });
 
     this.bindEvent(window, 'keydown', (ev) => {
+      if (this.inputPaused) return;
       const e = ev as KeyboardEvent;
       this.keysPressed[e.code] = true;
 
       if (e.code === 'KeyE') {
         this.toggleBenchAction();
+      } else if (e.code === 'KeyF') {
+        this.triggerNearbyInteraction();
       } else if (
         this.seatedBench &&
         [
@@ -1628,11 +1975,42 @@ export class MuseumEngine {
   }
 
   private handleCanvasTap(clientX: number, clientY: number): void {
+    if (this.inputPaused) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+
+    // 1. Check 3D VRM Presenters & 2 Entertainment Booths first
+    const interactionHits = this.raycaster.intersectObjects(this.interactionHitboxes, false);
+    if (interactionHits.length > 0) {
+      const data = interactionHits[0].object.userData;
+      if (data.presenterRoomId && this.onInteractionTrigger) {
+        const room = MUSEUM_DATA.rooms.find((r) => r.id === data.presenterRoomId);
+        if (room) {
+          this.onInteractionTrigger({
+            type: 'presenter',
+            id: room.id,
+            label: `گفتگو با ${room.presenterName}`,
+          });
+          return;
+        }
+      }
+      if ((data.boothId === 'photo-booth' || data.boothId === 'quiz-booth') && this.onInteractionTrigger) {
+        this.onInteractionTrigger({
+          type: data.boothId,
+          id: data.boothId,
+          label:
+            data.boothId === 'photo-booth'
+              ? MUSEUM_DATA.photoBooth.title
+              : MUSEUM_DATA.quizBooth.title,
+        });
+        return;
+      }
+    }
+
+    // 2. Check Interactive Benches
     const hits = this.raycaster.intersectObjects(this.benchHitboxes, false);
     if (hits.length > 0 && hits[0].object.userData.benchRecord) {
       const clickedBench = hits[0].object.userData.benchRecord as BenchRecord;
@@ -1650,6 +2028,9 @@ export class MuseumEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    if (this.scene && this.camera && !this.disposed) {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1705,7 +2086,7 @@ export class MuseumEngine {
     // 1. Live Iran Time Atmosphere Sync
     this.syncIranAtmosphere(false);
 
-    // 2. Kinetic Sculptures
+    // 2. Kinetic Sculptures, 6 VRM Presenters, and 2 Entertainment Booths
     for (const item of this.animatedObjects) {
       if (item.type === 'spinY' && item.speed) {
         item.obj.rotation.y += dt * item.speed;
@@ -1715,7 +2096,15 @@ export class MuseumEngine {
       }
     }
 
-    // 3. Camera & Walk Kinematics
+    for (const presenter of this.presenters.values()) {
+      presenter.update(dt, elapsed, this.camera.position);
+    }
+
+    for (const booth of this.booths) {
+      booth.update(dt, elapsed);
+    }
+
+    // 3. Camera & Walk Kinematics (with full exact Circle + OBB collision sliding)
     if (this.mode === 'orbit') {
       const lerpFactor = 1 - Math.exp(-7 * dt);
       this.orbitTarget.lerp(this.desiredOrbitTarget, lerpFactor);
@@ -1736,7 +2125,7 @@ export class MuseumEngine {
       );
       this.camera.lookAt(this.orbitTarget);
     } else {
-      if (!this.seatedBench) {
+      if (!this.seatedBench && !this.inputPaused) {
         const speed = 7.4 * dt;
         let moveFwd = 0;
         let moveSide = 0;
@@ -1768,21 +2157,20 @@ export class MuseumEngine {
             dz = (dz / len) * speed;
           }
 
-          const nextX = this.walkPos.x + dx;
-          const nextZ = this.walkPos.z + dz;
-
-          if (isWalkablePosition(nextX, nextZ, this.wingGeomList)) {
-            this.walkPos.x = nextX;
-            this.walkPos.z = nextZ;
-          } else if (isWalkablePosition(nextX, this.walkPos.z, this.wingGeomList)) {
-            this.walkPos.x = nextX;
-          } else if (isWalkablePosition(this.walkPos.x, nextZ, this.wingGeomList)) {
-            this.walkPos.z = nextZ;
-          }
+          const resolved = resolveMovementWithCollisions(
+            this.walkPos.x,
+            this.walkPos.z,
+            this.walkPos.x + dx,
+            this.walkPos.z + dz,
+            this.collisionWorld,
+            PLAYER_RADIUS
+          );
+          this.walkPos.x = resolved.x;
+          this.walkPos.z = resolved.z;
         }
 
         this.camera.position.lerp(this.walkPos, 1 - Math.exp(-14 * dt));
-      } else {
+      } else if (this.seatedBench) {
         this.seatCamLerp.lerp(this.walkPos, 1 - Math.exp(-9 * dt));
         this.camera.position.copy(this.seatCamLerp);
       }
@@ -1796,6 +2184,7 @@ export class MuseumEngine {
 
       this.detectPlayerZoneAndInfiniteExtend();
       this.checkNearbyBench();
+      this.checkNearbyInteraction();
     }
 
     // 4. Keep sky dome & infinite autumn ground centered beneath camera
@@ -1827,6 +2216,11 @@ export class MuseumEngine {
       h.target.removeEventListener(h.type, h.listener, h.options);
     }
     this.boundHandlers = [];
+
+    for (const presenter of this.presenters.values()) {
+      presenter.dispose();
+    }
+    this.presenters.clear();
 
     this.weather?.dispose();
     this.textureBank?.dispose();

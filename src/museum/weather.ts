@@ -178,6 +178,20 @@ export class AutumnWeatherSystem {
     };
   }
 
+  // Performance mode flag ("حالت بهینه")
+  private optimizedMode = false;
+  private activeRainCount = 1200;
+  private activeLeafCount = 110;
+
+  public setOptimizedMode(enabled: boolean): void {
+    this.optimizedMode = enabled;
+    this.activeRainCount = enabled ? Math.floor(this.rainCount * 0.35) : this.rainCount;
+    this.activeLeafCount = enabled ? Math.floor(this.leafCount * 0.3) : this.leafCount;
+    this.rainLines.geometry.setDrawRange(0, this.activeRainCount * 2);
+    this.rippleMesh.visible = !enabled;
+    this.leafMesh.count = this.activeLeafCount;
+  }
+
   public applyAtmosphere(rainColorHex: number, rainOpacity: number): void {
     this.rainMat.color.setHex(rainColorHex);
     this.rainMat.opacity = rainOpacity;
@@ -196,7 +210,7 @@ export class AutumnWeatherSystem {
     const windX = -1.55 * dt;
     const windZ = -0.8 * dt;
 
-    for (let i = 0; i < this.rainCount; i++) {
+    for (let i = 0; i < this.activeRainCount; i++) {
       const isNear = i < this.nearRainCount;
       const span = isNear ? 34 : 84;
       const halfSpan = span / 2;
@@ -223,37 +237,38 @@ export class AutumnWeatherSystem {
     }
     this.rainLines.geometry.attributes.position.needsUpdate = true;
 
-    // 2. Update Exterior Rain Ripples
-    for (let i = 0; i < this.rippleCount; i++) {
-      const r = this.ripples[i];
-      r.age += dt;
-      if (r.age >= r.maxAge) {
-        const fresh = this.spawnRipplePoint();
-        r.x = fresh.x;
-        r.z = fresh.z;
-        r.age = 0;
-        r.maxAge = fresh.maxAge;
-        r.maxScale = fresh.maxScale;
-      }
+    // 2. Update Exterior Rain Ripples (skipped when optimized mode is enabled)
+    if (!this.optimizedMode) {
+      for (let i = 0; i < this.rippleCount; i++) {
+        const r = this.ripples[i];
+        r.age += dt;
+        if (r.age >= r.maxAge) {
+          const fresh = this.spawnRipplePoint();
+          r.x = fresh.x;
+          r.z = fresh.z;
+          r.age = 0;
+          r.maxAge = fresh.maxAge;
+          r.maxScale = fresh.maxScale;
+        }
 
-      if (isUnderMuseumRoof(r.x, r.z, wings)) {
-        this.dummy.scale.setScalar(0.0001);
-      } else {
-        const progress = r.age / r.maxAge;
-        const scale = 0.25 + progress * r.maxScale;
-        // Fade gently at end of life by collapsing cleanly
-        const fadeOut = progress > 0.88 ? Math.max(0.001, (1 - progress) / 0.12) : 1;
-        this.dummy.position.set(r.x, 0.024, r.z);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(scale * fadeOut, 1, scale * fadeOut);
+        if (isUnderMuseumRoof(r.x, r.z, wings)) {
+          this.dummy.scale.setScalar(0.0001);
+        } else {
+          const progress = r.age / r.maxAge;
+          const scale = 0.25 + progress * r.maxScale;
+          const fadeOut = progress > 0.88 ? Math.max(0.001, (1 - progress) / 0.12) : 1;
+          this.dummy.position.set(r.x, 0.024, r.z);
+          this.dummy.rotation.set(0, 0, 0);
+          this.dummy.scale.set(scale * fadeOut, 1, scale * fadeOut);
+        }
+        this.dummy.updateMatrix();
+        this.rippleMesh.setMatrixAt(i, this.dummy.matrix);
       }
-      this.dummy.updateMatrix();
-      this.rippleMesh.setMatrixAt(i, this.dummy.matrix);
+      this.rippleMesh.instanceMatrix.needsUpdate = true;
     }
-    this.rippleMesh.instanceMatrix.needsUpdate = true;
 
     // 3. Update Fluttering Autumn Leaves (strictly outside enclosed roofs)
-    for (let i = 0; i < this.leafCount; i++) {
+    for (let i = 0; i < this.activeLeafCount; i++) {
       const lf = this.leaves[i];
       lf.y -= lf.fallSpeed * dt;
       const sway = Math.sin(elapsed * lf.swayFreq + lf.phase) * lf.swayAmp;

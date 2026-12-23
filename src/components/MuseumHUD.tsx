@@ -9,6 +9,8 @@ import {
   CloudRain,
   Eye,
   Footprints,
+  Gauge,
+  MessageCircle,
   Plus,
 } from 'lucide-react';
 import { MUSEUM_DATA } from '../museum/constants';
@@ -19,14 +21,18 @@ interface MuseumHUDProps {
   state: MuseumHudState;
   onTeleport: (locId: string) => void;
   onToggleMode: (nextMode: ViewMode) => void;
+  onTogglePerformance: () => void;
   onExtendWing: () => void;
   onBenchAction: () => void;
+  onInteractAction: () => void;
   onTouchMove: (dir: MoveDirection, active: boolean) => void;
 }
 
 const TELEPORT_ITEMS = [
   { id: 'entrance', label: MUSEUM_DATA.entrance.shortName },
   { id: 'rotunda', label: MUSEUM_DATA.rotunda.shortName },
+  { id: 'photo-booth', label: MUSEUM_DATA.photoBooth.shortName },
+  { id: 'quiz-booth', label: MUSEUM_DATA.quizBooth.shortName },
   ...MUSEUM_DATA.rooms.map((room) => ({
     id: room.id,
     label: room.shortName,
@@ -37,8 +43,10 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
   state,
   onTeleport,
   onToggleMode,
+  onTogglePerformance,
   onExtendWing,
   onBenchAction,
+  onInteractAction,
   onTouchMove,
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -69,7 +77,7 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
             نمایشگاه سه‌بعدی مجتمع علوم پزشکی شیراز
           </h1>
           <p className={`text-xs sm:text-sm ${state.error ? 'text-rose-300' : 'text-stone-400'}`}>
-            {state.error || 'در حال آماده‌سازی فضای پاییزی، باران نرم و ۶ تالار نمایشگاه...'}
+            {state.error || 'در حال آماده‌سازی فضای پاییزی، باران نرم، ۶ مجری هوشمند و تالارها...'}
           </p>
         </div>
       )}
@@ -101,7 +109,7 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
           </div>
         </div>
 
-        {/* Functional Actions (Extend Active Wing + Walk/Overview Mode) */}
+        {/* Functional Actions (Extend Active Wing + Performance Mode + Walk/Overview Mode) */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           {state.activeWingId && (
             <button
@@ -112,11 +120,31 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
             >
               <Plus className="h-4 w-4 shrink-0" />
               <span>
-                امتداد تالار (بخش {toPersianDigits(state.activeWingSegments)} ·{' '}
-                {toPersianDigits(state.activeWingLengthMeters)}م)
+                امتداد تالار (بخش {toPersianDigits(state.activeWingSegments)} -{' '}
+                {toPersianDigits(state.activeWingLengthMeters)} متر)
               </span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={onTogglePerformance}
+            aria-pressed={state.performanceMode}
+            data-testid="performance-mode-btn"
+            className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+              state.performanceMode
+                ? 'border-emerald-400/45 bg-emerald-700 text-emerald-50 hover:bg-emerald-600'
+                : 'border-amber-100/15 bg-[#181513]/88 text-stone-100 hover:bg-[#26211d]'
+            }`}
+            title="فعال‌سازی اجرای سبک‌تر برای سیستم‌های ضعیف‌تر"
+          >
+            <Gauge
+              className={`h-4 w-4 shrink-0 ${
+                state.performanceMode ? 'text-emerald-100' : 'text-emerald-300'
+              }`}
+            />
+            <span>حالت بهینه</span>
+          </button>
 
           <button
             type="button"
@@ -155,16 +183,30 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
         </div>
       )}
 
-      {/* Bench Sit / Stand Interactive Prompt */}
-      {state.benchActionLabel && (
-        <div className="pointer-events-auto fixed bottom-24 left-1/2 z-30 -translate-x-1/2">
-          <button
-            type="button"
-            onClick={onBenchAction}
-            className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-amber-400/40 bg-amber-700 px-4 py-2.5 text-xs font-bold text-amber-50 shadow-xl transition-colors hover:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:text-sm"
-          >
-            <span>{state.benchActionLabel}</span>
-          </button>
+      {/* Interactive Action Prompts (Nearby Presenter / Booth + Bench Sit/Stand) */}
+      {(state.nearbyInteraction || state.benchActionLabel) && (
+        <div className="pointer-events-auto fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2">
+          {state.nearbyInteraction && (
+            <button
+              type="button"
+              onClick={onInteractAction}
+              data-testid="interaction-prompt-btn"
+              className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-emerald-400/45 bg-emerald-700 px-4 py-2.5 text-xs font-bold text-emerald-50 shadow-xl transition-colors hover:bg-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 sm:text-sm"
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              <span>{state.nearbyInteraction.label}</span>
+            </button>
+          )}
+
+          {state.benchActionLabel && (
+            <button
+              type="button"
+              onClick={onBenchAction}
+              className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-amber-400/40 bg-amber-700 px-4 py-2.5 text-xs font-bold text-amber-50 shadow-xl transition-colors hover:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:text-sm"
+            >
+              <span>{state.benchActionLabel}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -266,11 +308,11 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
                   <span aria-hidden="true" className="text-stone-500">
                     ·
                   </span>
-                  <span>کلیک روی نیمکت یا کلید E: نشستن</span>
+                  <span>کلیک یا F: گفتگو با مجری / غرفه</span>
                   <span aria-hidden="true" className="text-stone-500">
                     ·
                   </span>
-                  <span>ادامه مسیر در تالار: امتداد بی‌نهایت</span>
+                  <span>کلیک روی نیمکت یا E: نشستن</span>
                 </>
               ) : (
                 <>
@@ -288,7 +330,7 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
             </div>
 
             <nav
-              aria-label="جابه‌جایی سریع بین تالارها"
+              aria-label="جابه‌جایی سریع بین تالارها و غرفه‌ها"
               className="no-scrollbar pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-amber-100/15 bg-[#181513]/90 p-1.5 shadow-xl"
             >
               {TELEPORT_ITEMS.map((item) => {

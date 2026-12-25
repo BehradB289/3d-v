@@ -110,7 +110,7 @@ function createHologramPanelTexture(maxAnisotropy: number): THREE.CanvasTexture 
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 26px Vazirmatn, Tahoma, sans-serif';
   ctx.fillText(
-    'از دکمه «حالت بهینه» در بالای صفحه استفاده کنید تا نمایشگاه بسیار سبک و روان اجرا شود',
+    'برای اجرای سبک‌تر، دکمه «افزایش کیفیت» در بالای صفحه را خاموش کنید',
     w / 2,
     350
   );
@@ -146,7 +146,7 @@ function createHologramPanelTexture(maxAnisotropy: number): THREE.CanvasTexture 
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 28px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText('کلیک یا کلید F  •  ورود به سایت اصلی ویترین و حالت بهینه', w / 2, 626);
+  ctx.fillText('کلیک یا کلید F  •  ورود به سایت اصلی ویترین و تنظیم کیفیت', w / 2, 626);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

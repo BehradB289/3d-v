@@ -9,7 +9,6 @@ import {
   CloudRain,
   Eye,
   Footprints,
-  Gauge,
   MessageCircle,
   Sparkles,
 } from 'lucide-react';
@@ -109,26 +108,30 @@ export const MuseumHUD: React.FC<MuseumHUDProps> = ({
           </div>
         </div>
 
-        {/* Functional Actions (Performance Mode + Walk/Overview Mode) */}
+        {/* Functional Actions (High Quality Toggle + Walk/Overview Mode) */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onTogglePerformance}
-            aria-pressed={state.performanceMode}
-            data-testid="performance-mode-btn"
+            aria-pressed={!state.performanceMode}
+            data-testid="quality-mode-btn"
             className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
-              state.performanceMode
-                ? 'border-emerald-400/45 bg-emerald-700 text-emerald-50 hover:bg-emerald-600'
+              !state.performanceMode
+                ? 'border-cyan-400/50 bg-cyan-700 text-cyan-50 hover:bg-cyan-600'
                 : 'border-amber-100/15 bg-[#181513]/88 text-stone-100 hover:bg-[#26211d]'
             }`}
-            title="فعال‌سازی اجرای سبک‌تر برای سیستم‌های ضعیف‌تر"
+            title={
+              !state.performanceMode
+                ? 'بازگشت به حالت بهینه و سبک‌تر'
+                : 'افزایش کیفیت گرافیکی، سایه‌ها و نورپردازی کامل'
+            }
           >
-            <Gauge
+            <Sparkles
               className={`h-4 w-4 shrink-0 ${
-                state.performanceMode ? 'text-emerald-100' : 'text-emerald-300'
+                !state.performanceMode ? 'text-cyan-100' : 'text-cyan-300'
               }`}
             />
-            <span>حالت بهینه</span>
+            <span>افزایش کیفیت</span>
           </button>
 
           <button

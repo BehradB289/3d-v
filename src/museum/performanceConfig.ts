@@ -1,4 +1,11 @@
 export const MAIN_SITE_URL = 'https://behradb289.github.io/vetren/';
+export const DEFAULT_PERFORMANCE_MODE = true;
+
+export function resolveInitialPerformanceMode(savedValue: string | null | undefined): boolean {
+  if (savedValue === 'false') return false;
+  if (savedValue === 'true') return true;
+  return DEFAULT_PERFORMANCE_MODE;
+}
 
 export interface PerformanceProfile {
   pixelRatio: number;
@@ -22,8 +29,8 @@ export interface PerformanceProfile {
 
 /**
  * Returns whether the in-world 3D floating Welcome Hologram inside the central hall
- * should be visible. It is displayed in standard mode and hidden when Performance Mode
- * ("حالت بهینه") is enabled.
+ * should be visible. It is displayed in high-quality mode and hidden when Performance Mode
+ * ("حالت بهینه") is active.
  */
 export function shouldShowWelcomeHologram3D(optimizedMode: boolean): boolean {
   return !optimizedMode;

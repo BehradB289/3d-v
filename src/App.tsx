@@ -15,6 +15,10 @@ import {
   MuseumHudState,
   ViewMode,
 } from './museum/MuseumEngine';
+import {
+  DEFAULT_PERFORMANCE_MODE,
+  shouldShowWelcomeHologram3D,
+} from './museum/performanceConfig';
 import { DEFAULT_WORKSHOP_PHOTOS } from './museum/workshopWall';
 import { EXHIBITION_PROJECTS_DB } from './services/presenterAI';
 
@@ -31,8 +35,8 @@ const INITIAL_HUD_STATE: MuseumHudState = {
   ready: false,
   error: null,
   mode: 'walk',
-  performanceMode: false,
-  welcomeHologramVisible: true,
+  performanceMode: DEFAULT_PERFORMANCE_MODE,
+  welcomeHologramVisible: shouldShowWelcomeHologram3D(DEFAULT_PERFORMANCE_MODE),
   activeLocationId: 'entrance',
   activeTitle: MUSEUM_DATA.entrance.title,
   activeSubtitle: MUSEUM_DATA.entrance.school,

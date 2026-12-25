@@ -1,11 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_PERFORMANCE_MODE,
   getPerformanceProfile,
   MAIN_SITE_URL,
+  resolveInitialPerformanceMode,
   shouldRenderProjectBooth,
   shouldShowWelcomeHologram3D,
 } from './performanceConfig';
+
+test('default entry mode starts in optimized mode unless explicitly switched to high quality', () => {
+  assert.equal(DEFAULT_PERFORMANCE_MODE, true);
+  assert.equal(resolveInitialPerformanceMode(null), true);
+  assert.equal(resolveInitialPerformanceMode(undefined), true);
+  assert.equal(resolveInitialPerformanceMode('true'), true);
+  assert.equal(resolveInitialPerformanceMode('false'), false);
+});
 
 test('standard mode keeps full visual fidelity untouched including 3D floating hologram', () => {
   const std = getPerformanceProfile(false, false, 2);

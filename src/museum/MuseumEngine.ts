@@ -50,7 +50,9 @@ import {
 } from './iranAtmosphere';
 import { WingGeometryInfo } from './navigation';
 import {
+  DEFAULT_PERFORMANCE_MODE,
   getPerformanceProfile,
+  resolveInitialPerformanceMode,
   shouldRenderProjectBooth,
   shouldShowWelcomeHologram3D,
 } from './performanceConfig';
@@ -132,7 +134,7 @@ function detectSoftwareGl(): boolean {
   }
 }
 
-const PERF_MODE_STORAGE_KEY = 'shiraz_museum_perf_mode';
+const PERF_MODE_STORAGE_KEY = 'shiraz_museum_perf_mode_v2';
 
 export class MuseumEngine {
   private container: HTMLElement;
@@ -141,7 +143,7 @@ export class MuseumEngine {
   private overrideIranHour: number | null;
 
   private isSoftwareGl: boolean;
-  private performanceMode = false;
+  private performanceMode = DEFAULT_PERFORMANCE_MODE;
   private inputPaused = false;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
@@ -268,11 +270,9 @@ export class MuseumEngine {
 
     try {
       const savedPerf = window.localStorage.getItem(PERF_MODE_STORAGE_KEY);
-      if (savedPerf === 'true') {
-        this.performanceMode = true;
-      }
+      this.performanceMode = resolveInitialPerformanceMode(savedPerf);
     } catch {
-      // Ignore storage access errors
+      this.performanceMode = DEFAULT_PERFORMANCE_MODE;
     }
 
     try {
@@ -1545,8 +1545,8 @@ export class MuseumEngine {
     this.applyPerformanceSettings(enabled);
     this.showToast(
       enabled
-        ? 'حالت بهینه فعال شد • اجرای سبک‌تر برای سیستم‌های ضعیف‌تر'
-        : 'حالت کیفیت استاندارد فعال شد'
+        ? 'حالت بهینه فعال شد • اجرای سبک‌تر و سریع‌تر'
+        : 'افزایش کیفیت فعال شد • نمایش با حداکثر جزئیات گرافیکی'
     );
     this.emitState(true, null);
   }
